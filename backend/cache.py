@@ -21,7 +21,10 @@ def default_ttl() -> int:
 def get(key: str) -> Optional[Any]:
     hit = _mem.get(key)
     if hit and hit[0] > time.time():
-        return json.loads(hit[1])
+        try:
+            return json.loads(hit[1])
+        except ValueError:
+            pass
     _mem.pop(key, None)
     try:
         payload = db.cache_get(key)
@@ -29,8 +32,12 @@ def get(key: str) -> Optional[Any]:
         return None
     if payload is None:
         return None
+    try:
+        value = json.loads(payload)
+    except (TypeError, ValueError):  # corrupt row -> treat as a cache miss
+        return None
     _mem[key] = (time.time() + default_ttl(), payload)
-    return json.loads(payload)
+    return value
 
 
 def set(key: str, value: Any, ttl: Optional[int] = None) -> None:  # noqa: A001

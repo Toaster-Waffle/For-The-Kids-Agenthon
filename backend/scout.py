@@ -54,9 +54,15 @@ LIVE_DISCLAIMER = (
 
 # Places that must never appear in the SF-proper tiers.
 _EXCLUDED_PLACES = re.compile(
-    r"south san francisco|daly city|brisbane|treasure island|yerba buena island|oakland|berkeley|"
-    r"alameda|emeryville|richmond,? ca|san rafael|sausalito|mill valley|tiburon|marin|"
-    r"san mateo|pacifica|colma|san bruno|millbrae|burlingame|redwood city|palo alto|san jose",
+    # Cities / counties that must never appear in the SF-proper tiers. Names that are ALSO real SF street or
+    # neighborhood names (San Bruno Ave, San Jose Ave, Marin St, Marina, Alameda St, Palo Alto Ave, Brisbane St)
+    # are only matched when they are NOT followed by a street suffix, and every pattern is word-bounded so
+    # "Marina" never trips "Marin".
+    r"\bsouth\s+san\s+francisco\b|\bdaly\s+city\b|\btreasure\s+island\b|\byerba\s+buena\s+island\b|"
+    r"\boakland\b|\bberkeley\b|\bemeryville\b|\bsan\s+rafael\b|\bsausalito\b|\bmill\s+valley\b|\btiburon\b|"
+    r"\bsan\s+mateo\b|\bpacifica\b|\bcolma\b|\bmillbrae\b|\bburlingame\b|\bredwood\s+city\b|"
+    r"\bmarin\s+(?:county|city|headlands)\b|\bmarin,?\s+(?:ca|california)\b|"
+    r"\b(?:san\s+bruno|san\s+jose|palo\s+alto|alameda|brisbane)\b(?!\s+(?:ave|avenue|st|street|blvd|boulevard|way|rd|road|dr|drive|pl|place|ct|court|ln|lane|terr|terrace)\b)",
     re.I,
 )
 
@@ -424,7 +430,10 @@ def filter_tiers(zip_code: str, in_zip: List[ToyDriveCard], nearby: List[ToyDriv
             add(clean_near, c)
     clean_online = [c for c in online if not _EXCLUDED_PLACES.search(c.address or "")]
     for c in clean_online:
+        # Online/mail-in programs have no physical location: never let a model-supplied ZIP or pin leak through.
         c.zip_code = None
+        c.lat = None
+        c.lng = None
     return clean_in, clean_near, clean_online
 
 
