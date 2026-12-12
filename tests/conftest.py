@@ -140,3 +140,17 @@ def table_rows(db_path, table):
         return [dict(r) for r in conn.execute("SELECT * FROM %s ORDER BY id" % table)]
     finally:
         conn.close()
+
+
+# --- uiFix2: address searches must never hit the real OpenStreetMap Nominatim during tests -------------
+from backend import scout as _scout_mod  # noqa: E402
+
+REAL_GEOCODE_ADDRESS = _scout_mod.geocode_address
+
+
+@pytest.fixture(autouse=True)
+def _no_real_geocoding(monkeypatch):
+    async def _none(text):
+        return None
+
+    monkeypatch.setattr(_scout_mod, "geocode_address", _none)

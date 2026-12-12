@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
 
 from backend import cache, db, donor, hr, scout  # noqa: E402
-from backend.models import SearchRequest, SearchResponse  # noqa: E402
+from backend.models import LOCATION_HELP, LocationError, SearchRequest, SearchResponse, is_sf_proper_zip  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -54,21 +54,41 @@ async def health():
     }
 
 
-async def _run_search(zip_code: str, kids_ages: Optional[str]) -> SearchResponse:
+async def _run_search(req: SearchRequest) -> SearchResponse:
     try:
         scout.assert_ready()
+        # 1) Turn a ZIP / neighborhood / street address into an SF-proper (or outside-SF) ZIP.
+        try:
+            if req.zip_code and not (req.address or req.query):
+                loc = scout.resolve_location_input(req.zip_code)
+            else:
+                loc = await scout.resolve_location(req.address or req.query or req.zip_code)
+                if req.zip_code and req.zip_code != loc.zip_code:  # an explicit valid ZIP always wins
+                    loc.zip_code = req.zip_code
+                    loc.outside_sf = not is_sf_proper_zip(req.zip_code)
+                    loc.lat = loc.lng = None
+        except LocationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        zip_code, place = loc.zip_code, loc.label
+        point = [loc.lat, loc.lng] if loc.lat is not None and loc.lng is not None else None
+
+        # 2) Search (live results are cached by ZIP + ages; the typed address is applied afterwards).
         if scout.is_mock_mode():
-            return await scout.search(zip_code, kids_ages)
-        key = "search:%s:%s" % (zip_code, scout.parse_ages(kids_ages))
-        hit = cache.get(key)
-        if hit:
-            try:
-                return SearchResponse(**hit)
-            except Exception:  # corrupt / schema-invalid cache row -> treat as a miss and refetch
-                pass
-        result = await scout.search(zip_code, kids_ages)
-        cache.set(key, result.model_dump())
-        return result
+            result = await scout.search(zip_code, req.kids_ages, place, point)
+        else:
+            key = "search:%s:%s" % (zip_code, scout.parse_ages(req.kids_ages))
+            result = None
+            hit = cache.get(key)
+            if hit:
+                try:
+                    result = SearchResponse(**hit)
+                except Exception:  # corrupt / schema-invalid cache row -> treat as a miss and refetch
+                    result = None
+            if result is None:
+                result = await scout.search(zip_code, req.kids_ages, place, point)
+                cache.set(key, result.model_dump())
+        # 3) Per-request details never come from the shared cache.
+        return result.model_copy(update={"searched_address": place, "search_point": point if not loc.outside_sf else None})
     except scout.ScoutConfigError as exc:
         raise HTTPException(status_code=503, detail={"error": "missing_api_key", "message": str(exc)})
     except scout.ScoutUpstreamError as exc:
@@ -77,13 +97,18 @@ async def _run_search(zip_code: str, kids_ages: Optional[str]) -> SearchResponse
 
 @app.post("/api/search", response_model=SearchResponse)
 async def search_post(req: SearchRequest):
-    return await _run_search(req.zip_code, req.kids_ages)
+    return await _run_search(req)
 
 
 @app.get("/api/search", response_model=SearchResponse)
-async def search_get(zip_code: str, kids_ages: Optional[str] = None):
+async def search_get(
+    zip_code: Optional[str] = None,
+    address: Optional[str] = None,
+    query: Optional[str] = None,
+    kids_ages: Optional[str] = None,
+):
     try:
-        req = SearchRequest(zip_code=zip_code, kids_ages=kids_ages)
+        req = SearchRequest(zip_code=zip_code, address=address, query=query, kids_ages=kids_ages)
     except ValueError:
-        raise HTTPException(status_code=422, detail="Please enter a 5-digit ZIP code.")
-    return await _run_search(req.zip_code, req.kids_ages)
+        raise HTTPException(status_code=422, detail=LOCATION_HELP if not zip_code else "Please enter a 5-digit ZIP code.")
+    return await _run_search(req)
