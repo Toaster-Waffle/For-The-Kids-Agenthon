@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS donors (
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
+    auth_provider TEXT NOT NULL DEFAULT 'password',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS donor_sessions (
@@ -191,11 +192,19 @@ CREATE TABLE IF NOT EXISTS donor_pledges (
 CREATE INDEX IF NOT EXISTS idx_donor_pledges_donor ON donor_pledges(donor_id);
 """
 
-_PUBLIC_DONOR_COLS = "id, full_name, address, email, username, created_at"
+_PUBLIC_DONOR_COLS = "id, full_name, address, email, username, auth_provider, created_at"
 
 
 def _account_conn(c: sqlite3.Connection) -> None:
     c.executescript(ACCOUNT_SCHEMA)
+    # Safe migration for databases created before demo social sign-in existed.
+    cols = {r["name"] for r in c.execute("PRAGMA table_info(donors)").fetchall()}
+    if "auth_provider" not in cols:
+        try:
+            c.execute("ALTER TABLE donors ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'password'")
+        except sqlite3.OperationalError as exc:  # another request migrated it first
+            if "duplicate column" not in str(exc).lower():
+                raise
     c.execute("PRAGMA foreign_keys = ON")
 
 
@@ -205,13 +214,29 @@ def create_donor(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         _account_conn(c)
         try:
             cur = c.execute(
-                "INSERT INTO donors (full_name, address, email, username, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (data["full_name"], data["address"], data["email"], data["username"], data["password_hash"], now_iso()),
+                "INSERT INTO donors (full_name, address, email, username, password_hash, auth_provider, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (data["full_name"], data["address"], data["email"], data["username"], data["password_hash"],
+                 data.get("auth_provider", "password"), now_iso()),
             )
         except sqlite3.IntegrityError:
             return None
         r = c.execute("SELECT %s FROM donors WHERE id = ?" % _PUBLIC_DONOR_COLS, (cur.lastrowid,)).fetchone()
         return dict(r)
+
+
+def donor_by_email(email: str) -> Optional[Dict[str, Any]]:
+    with connect() as c:
+        _account_conn(c)
+        r = c.execute("SELECT %s FROM donors WHERE email = ? LIMIT 1" % _PUBLIC_DONOR_COLS, (email,)).fetchone()
+        return dict(r) if r else None
+
+
+def donor_by_username(username: str) -> Optional[Dict[str, Any]]:
+    with connect() as c:
+        _account_conn(c)
+        r = c.execute("SELECT %s FROM donors WHERE username = ? LIMIT 1" % _PUBLIC_DONOR_COLS, (username,)).fetchone()
+        return dict(r) if r else None
 
 
 def donor_exists(username: str, email: str) -> Dict[str, bool]:
@@ -244,7 +269,7 @@ def donor_for_session(token_hash: str) -> Optional[Dict[str, Any]]:
     with connect() as c:
         _account_conn(c)
         r = c.execute(
-            "SELECT d.id, d.full_name, d.address, d.email, d.username, d.created_at FROM donor_sessions s "
+            "SELECT d.id, d.full_name, d.address, d.email, d.username, d.auth_provider, d.created_at FROM donor_sessions s "
             "JOIN donors d ON d.id = s.donor_id WHERE s.token_hash = ? AND s.expires_at > ?",
             (token_hash, time.time()),
         ).fetchone()

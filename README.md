@@ -74,6 +74,7 @@ Optional env vars: `XAI_MODEL` (default `grok-4-fast`), `CACHE_TTL_SECONDS` (def
 | `GET /api/donor/options` | Toy types, age groups and drop-off choices used by the pledge form |
 | `POST /api/donor/register` | Create a donor account `{full_name, address, email, username, password}` (JSON or form post). Returns 201 `{donor, stats}` and sets the HttpOnly `donor_session` cookie |
 | `POST /api/donor/login` | `{username, password}` (username or email). Returns `{donor, stats}` and sets the session cookie |
+| `POST /api/donor/social-login` | Demo quick sign-in `{provider: "google" \| "x" \| "1password", email, full_name, address, handle?}`. Signs in the donor with that email, or creates one (random unusable password hash, `auth_provider` = provider). Returns 201 when created, 200 when existing, and sets the session cookie. Donor responses include `auth_provider`. Local MVP only: no real OAuth token is verified yet |
 | `POST /api/donor/logout` | Ends the session and clears the cookie |
 | `GET /api/donor/me` | Current signed-in donor + pledge stats (401 if signed out) |
 | `POST /api/donor/pledges` | Signed-in donors only: `{toy_types[], age_groups[], estimated_value, quantity?, dropoff_preference?, notes?}` (201) |

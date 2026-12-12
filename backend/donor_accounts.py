@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 import hmac
 import json
 import secrets
@@ -30,6 +31,7 @@ from .models import (
     DonorProfile,
     DonorRegister,
     DonorSession,
+    DonorSocialLogin,
     Pledge,
     PledgeCreate,
     PledgeStats,
@@ -175,6 +177,46 @@ async def login(request: Request, response: Response) -> DonorSession:
     _FAILS.pop(key, None)
     _start_session(request, response, row["id"])
     return _session_body(row)
+
+
+def _social_username(info: DonorSocialLogin) -> str:
+    """Username for a new social donor: X handle when given, otherwise the email's local part."""
+    base = info.handle if (info.provider == "x" and info.handle) else info.email.split("@", 1)[0]
+    base = re.sub(r"[^A-Za-z0-9_.-]", "", base)[:30]
+    if len(base) < 3:
+        base = (base + "_donor")[:30]
+    candidate, n = base, 1
+    while db.donor_by_username(candidate):
+        n += 1
+        candidate = "%s%d" % (base[:36], n)
+    return candidate
+
+
+@router.post("/social-login", response_model=DonorSession)
+async def social_login(request: Request, response: Response) -> DonorSession:
+    """Demo OAuth-style sign-in for the local MVP.
+
+    No identity token is verified yet: the browser sends the (demo) provider profile. A donor is matched by email,
+    otherwise created with a random, unguessable password hash (so nobody can password-login to it unless they
+    reset it). Swap this for real Google / X OAuth (client secrets via 1Password) before any real deployment.
+    """
+    info = _validate(DonorSocialLogin, await _payload(request))
+    donor = db.donor_by_email(info.email)
+    if donor is None:
+        donor = db.create_donor({
+            "full_name": info.full_name, "address": info.address, "email": info.email,
+            "username": _social_username(info),
+            "password_hash": hash_password(secrets.token_urlsafe(32)),
+            "auth_provider": info.provider,
+        })
+        if donor is None:  # lost a race with another sign-in
+            donor = db.donor_by_email(info.email)
+            if donor is None:
+                raise HTTPException(status_code=409, detail="Could not finish sign-in. Please try again.")
+        else:
+            response.status_code = 201
+    _start_session(request, response, donor["id"])
+    return _session_body(donor)
 
 
 @router.post("/logout")

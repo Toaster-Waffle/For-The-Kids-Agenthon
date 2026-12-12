@@ -1,4 +1,4 @@
-/* Donate Toys: 1Password-ready donor account (create account / sign in) + toy pledges. */
+/* Donate Toys: 1Password-ready donor account (create account / sign in), quick sign-in (Google / Gmail, X, 1Password), + toy pledges. */
 (function () {
   'use strict';
   var root = document.getElementById('donor-account-root');
@@ -49,6 +49,180 @@
   }
   function submitBtn(text, cls) { var b = el('button', cls || 'mt-4 w-full rounded-xl bg-rose-600 px-4 py-3 font-semibold text-white hover:bg-rose-700 focus:outline-none focus:ring-4 focus:ring-rose-200', text); b.type = 'submit'; return b; }
 
+
+  // ---------- quick sign-in: demo Google / Gmail, X and 1Password ----------
+  var GOOGLE_SVG = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false">' +
+    '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>' +
+    '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>' +
+    '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>' +
+    '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+  var X_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
+  // 1Password-style mark: blue disc with a white keyhole.
+  var OP_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="11" fill="#0572EC"/>' +
+    '<circle cx="12" cy="12" r="7.2" fill="none" stroke="#fff" stroke-width="1.6"/>' +
+    '<circle cx="12" cy="10.4" r="2.1" fill="#fff"/><path d="M10.9 11.2h2.2l.8 5.3h-3.8z" fill="#fff"/></svg>';
+  var DEMO_ADDR = '742 Valencia St, San Francisco, CA 94110';
+  var PROVIDERS = {
+    google: { label: 'Google / Gmail', button: 'Continue with Google / Gmail', svg: GOOGLE_SVG,
+      btnCls: 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50',
+      panelCls: 'border-blue-200 bg-blue-50/40', goCls: 'bg-blue-600 text-white hover:bg-blue-700',
+      fields: [
+        { key: 'full_name', label: 'Full name', value: 'Alex Rivera', autocomplete: 'name' },
+        { key: 'email', label: 'Gmail address', value: 'alex.rivera@gmail.com', autocomplete: 'email', type: 'email' },
+        { key: 'address', label: 'Street address', value: DEMO_ADDR, autocomplete: 'street-address', span: true }
+      ] },
+    x: { label: 'X', button: 'Continue with X', svg: X_SVG,
+      btnCls: 'border-black bg-black text-white hover:bg-stone-800',
+      panelCls: 'border-stone-300 bg-stone-50', goCls: 'bg-black text-white hover:bg-stone-800',
+      fields: [
+        { key: 'full_name', label: 'Full name', value: 'Alex Rivera', autocomplete: 'name' },
+        { key: 'handle', label: 'X handle', value: '@sftoydonor', autocomplete: 'off' },
+        { key: 'email', label: 'Email', value: 'alex.rivera@gmail.com', autocomplete: 'email', type: 'email' },
+        { key: 'address', label: 'Street address', value: DEMO_ADDR, autocomplete: 'street-address', span: true }
+      ] },
+    '1password': { label: '1Password', button: 'Sign in with 1Password', svg: OP_SVG,
+      btnCls: 'border-[#0572EC] bg-white text-[#0572EC] hover:bg-blue-50',
+      panelCls: 'border-blue-300 bg-blue-50/40', goCls: 'bg-[#0572EC] text-white hover:bg-blue-700',
+      submit: 'Continue with 1Password demo session',
+      fields: [
+        { key: 'full_name', label: 'Full name', value: 'Alex Rivera', autocomplete: 'name' },
+        { key: 'email', label: 'Email', value: 'alex.rivera@gmail.com', autocomplete: 'email', type: 'email' },
+        { key: 'address', label: 'Street address', value: DEMO_ADDR, autocomplete: 'street-address', span: true }
+      ] }
+  };
+  var PROVIDER_BADGE = { password: '1Password / Password', google: 'Google / Gmail', x: 'X', '1password': '1Password' };
+
+  function icon(svg, size) { var s = el('span', 'inline-flex shrink-0'); s.innerHTML = svg.replace(/width="\d+" height="\d+"/, 'width="' + size + '" height="' + size + '"'); return s; }
+
+  function providerBadge(provider) {
+    var p = provider || 'password';
+    var b = el('span', 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ' +
+      (p === 'x' ? 'border-stone-800 bg-stone-900 text-white' : p === 'google' ? 'border-blue-200 bg-white text-blue-700' : p === '1password' ? 'border-blue-300 bg-white text-[#0572EC]' : 'border-rose-200 bg-white text-rose-700'));
+    if (PROVIDERS[p]) b.appendChild(icon(PROVIDERS[p].svg, 12));
+    else b.appendChild(el('span', null, '\uD83D\uDD10'));
+    b.appendChild(el('span', null, PROVIDER_BADGE[p] || p));
+    b.title = 'Signed in with ' + (PROVIDER_BADGE[p] || p);
+    return b;
+  }
+
+  function quickSignIn() {
+    var card = el('section', 'mt-4 ' + CARD); card.id = 'donor-quick-signin';
+    card.setAttribute('aria-labelledby', 'donor-quick-title');
+    var t = el('h2', 'text-lg font-semibold text-rose-800', 'Quick sign-in'); t.id = 'donor-quick-title';
+    card.appendChild(t);
+    card.appendChild(el('p', 'mt-1 text-sm text-stone-600', 'Continue with Google / Gmail, X or 1Password, or use your donor username and password below.'));
+    var row = el('div', 'mt-3 grid gap-3 sm:grid-cols-3');
+    var panel = el('div', 'mt-3 hidden'); panel.id = 'donor-social-panel';
+    var buttons = {};
+    ['google', 'x', '1password'].forEach(function (key) {
+      var cfg = PROVIDERS[key];
+      var b = el('button', 'flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold shadow-sm focus:outline-none focus:ring-4 focus:ring-rose-200 sm:text-base ' + cfg.btnCls);
+      b.type = 'button'; b.id = 'donor-social-' + key; b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', 'donor-social-panel');
+      b.appendChild(icon(cfg.svg, 20));
+      b.appendChild(el('span', null, cfg.button));
+      b.addEventListener('click', function () {
+        var open = panel.dataset.provider === key && !panel.classList.contains('hidden');
+        Object.keys(buttons).forEach(function (k) { buttons[k].setAttribute('aria-expanded', 'false'); });
+        if (open) { panel.classList.add('hidden'); panel.dataset.provider = ''; panel.textContent = ''; return; }
+        b.setAttribute('aria-expanded', 'true');
+        renderPanel(key);
+        if (key === '1password') onePasswordAssist(panel);
+      });
+      buttons[key] = b;
+      row.appendChild(b);
+    });
+    card.appendChild(row);
+    card.appendChild(panel);
+
+    function renderPanel(key) {
+      var cfg = PROVIDERS[key];
+      panel.textContent = ''; panel.dataset.provider = key; panel.classList.remove('hidden');
+      var box = el('form', 'rounded-xl border p-4 ' + cfg.panelCls);
+      box.id = 'donor-social-form';
+      var h = el('div', 'flex items-center gap-2');
+      h.appendChild(icon(cfg.svg, 20));
+      h.appendChild(el('h3', 'font-semibold text-stone-800', cfg.button));
+      box.appendChild(h);
+      if (key === '1password') {
+        var hint = el('p', 'mt-2 rounded-lg border border-blue-200 bg-white p-2 text-xs text-stone-700', 'Click the 1Password icon in the username/password field to autofill your saved donor login, or continue below with a 1Password demo session.');
+        hint.id = 'donor-1password-hint'; hint.setAttribute('role', 'status');
+        box.appendChild(hint);
+        var jump = el('button', 'mt-2 rounded-lg border border-[#0572EC] bg-white px-3 py-1.5 text-xs font-semibold text-[#0572EC] hover:bg-blue-50', 'Go to the Sign in form');
+        jump.type = 'button';
+        jump.addEventListener('click', function () { focusLogin(); });
+        box.appendChild(jump);
+      }
+      box.appendChild(el('p', 'mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900', 'Demo OAuth sign-in (local MVP \u2014 ready for real OAuth keys via 1Password)'));
+      box.appendChild(el('p', 'mt-2 text-xs text-stone-600', 'Check or edit the demo details below, then continue. Returning donors with the same email are signed back in.'));
+      var g = el('div', 'mt-3 grid gap-3 sm:grid-cols-2');
+      cfg.fields.forEach(function (f) {
+        var w = field({ id: 'social-' + key + '-' + f.key, name: f.key, label: f.label, type: f.type, autocomplete: f.autocomplete, span: f.span, max: f.key === 'address' ? 300 : 200 });
+        var inp = w.querySelector('input'); inp.value = f.value;
+        if (f.key === 'address') inp.minLength = 5;
+        if (f.key === 'full_name') inp.minLength = 2;
+        g.appendChild(w);
+      });
+      box.appendChild(g);
+      var st = statusLine(); box.appendChild(st);
+      var actions = el('div', 'mt-4 flex flex-wrap gap-2');
+      var go = submitBtn(cfg.submit || cfg.button, 'flex-1 rounded-xl px-4 py-3 font-semibold focus:outline-none focus:ring-4 focus:ring-rose-200 ' + cfg.goCls);
+      var cancel = el('button', 'rounded-xl border border-stone-300 bg-white px-4 py-3 font-semibold text-stone-700 hover:bg-stone-50', 'Cancel'); cancel.type = 'button';
+      cancel.addEventListener('click', function () { panel.classList.add('hidden'); panel.dataset.provider = ''; panel.textContent = ''; buttons[key].setAttribute('aria-expanded', 'false'); buttons[key].focus(); });
+      actions.appendChild(go); actions.appendChild(cancel);
+      box.appendChild(actions);
+      panel.appendChild(box);
+      box.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (!box.checkValidity()) { box.reportValidity(); return; }
+        var data = { provider: key };
+        new FormData(box).forEach(function (v, k) { data[k] = v; });
+        var label = go.textContent; go.disabled = true; go.textContent = 'Signing in\u2026';
+        api('POST', '/api/donor/social-login', data).then(function (res) {
+          if (!res.ok) { setStatus(st, errText(res.body), false); return; }
+          setStatus(st, 'Signed in with ' + cfg.label + '!', true);
+          renderDashboard(res.body, null);
+        }).catch(function () { setStatus(st, 'Could not reach the server.', false); })
+          .then(function () { go.disabled = false; go.textContent = label; });
+      });
+      if (key !== '1password') { var first = box.querySelector('input'); if (first) first.focus(); }
+    }
+
+    var divider = el('div', 'mt-4 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-stone-400');
+    divider.appendChild(el('span', 'h-px flex-1 bg-stone-200'));
+    divider.appendChild(el('span', null, 'or continue with username & password'));
+    divider.appendChild(el('span', 'h-px flex-1 bg-stone-200'));
+    card.appendChild(divider);
+    return card;
+  }
+
+  function focusLogin() {
+    var u = document.getElementById('login-username');
+    if (!u) return;
+    u.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(function () { u.focus({ preventScroll: true }); }, 350);
+  }
+
+  // Real 1Password browser-extension path: ask the browser's password manager for a saved login and
+  // prefill the Sign in form; the donor then clicks "Sign in". Falls back silently to the demo panel.
+  function onePasswordAssist(panel) {
+    var prefilled = false;
+    try {
+      if (navigator.credentials && navigator.credentials.get && window.PasswordCredential) {
+        navigator.credentials.get({ password: true, mediation: 'optional' }).then(function (cred) {
+          if (!cred || cred.type !== 'password') return;
+          var u = document.getElementById('login-username'), p = document.getElementById('login-password');
+          if (u && p && cred.id) {
+            u.value = cred.id; p.value = cred.password || ''; prefilled = true;
+            var hint = document.getElementById('donor-1password-hint');
+            if (hint) hint.textContent = 'Your saved login was filled into the Sign in form below \u2014 click Sign in to continue.';
+            focusLogin();
+          }
+        }).catch(function () {});
+      }
+    } catch (_) {}
+    setTimeout(function () { if (!prefilled) focusLogin(); }, 50);
+  }
+
   // ---------- signed-out view ----------
   function renderSignedOut(message) {
     root.textContent = '';
@@ -63,6 +237,7 @@
     op.appendChild(opText);
     intro.appendChild(op);
     root.appendChild(intro);
+    root.appendChild(quickSignIn());
     if (message) { var m = el('p', 'mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-800', message); m.setAttribute('role', 'status'); root.appendChild(m); }
 
     // Create account
@@ -160,6 +335,11 @@
     var top = el('div', 'flex items-start justify-between gap-3');
     var who = el('div');
     who.appendChild(el('p', 'font-semibold', '\uD83C\uDF84 Thank you, ' + donor.full_name.split(' ')[0] + '!'));
+    var idLine = el('p', 'mt-1 flex flex-wrap items-center gap-2 text-sm');
+    idLine.appendChild(el('span', null, 'Signed in as'));
+    idLine.appendChild(el('strong', null, donor.username));
+    idLine.appendChild(providerBadge(donor.auth_provider));
+    who.appendChild(idLine);
     who.appendChild(el('p', 'mt-1 text-sm', 'You are signed in as a donor. Pledge toys below and we will help match them to SF kids.'));
     top.appendChild(who);
     var out = el('button', 'btn-ghost shrink-0', 'Sign out'); out.type = 'button'; out.id = 'donor-logout';

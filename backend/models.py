@@ -287,12 +287,52 @@ class DonorLogin(BaseModel):
         return v.strip() if isinstance(v, str) else v
 
 
+class DonorSocialLogin(BaseModel):
+    """Demo 'Continue with Google / Gmail', 'Continue with X' or 'Sign in with 1Password' (local MVP, no real OAuth yet)."""
+    provider: str = Field(max_length=20)
+    email: str = Field(max_length=200)
+    full_name: str = Field(min_length=2, max_length=200)
+    address: str = Field(min_length=5, max_length=300)
+    handle: Optional[str] = Field(default=None, max_length=40)
+
+    @field_validator("provider", "email", "full_name", "address", "handle", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("provider")
+    @classmethod
+    def _provider_ok(cls, v: str) -> str:
+        v = v.lower()
+        if v not in ("google", "x", "1password"):
+            raise ValueError("Provider must be 'google', 'x' or '1password'.")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _email_ok(cls, v: str) -> str:
+        if not _EMAIL_RE.match(v):
+            raise ValueError("Please enter a valid email address.")
+        return v.lower()
+
+    @field_validator("handle")
+    @classmethod
+    def _handle_ok(cls, v):
+        if not v:
+            return None
+        h = v.lstrip("@")
+        if not re.match(r"^[A-Za-z0-9_]{1,30}$", h):
+            raise ValueError("X handle can use letters, numbers and _ (up to 30 characters).")
+        return h
+
+
 class DonorProfile(BaseModel):
     id: int
     full_name: str
     address: str
     email: str
     username: str
+    auth_provider: str = "password"  # 'password' | 'google' | 'x' | '1password' (demo 1Password session)
     created_at: str
 
 
