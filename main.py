@@ -29,6 +29,7 @@ BASE_DIR = Path(__file__).resolve().parent
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    donor_accounts.ensure_demo_donor()
     yield
 
 

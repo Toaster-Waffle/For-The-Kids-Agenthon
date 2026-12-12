@@ -8,6 +8,12 @@
   var CARD = 'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-rose-100 sm:p-6';
   var options = null;
 
+  // The "Describe your toy drive..." listing preview (#donor-root, static/donor.js) is only shown to signed-in donors.
+  function setDonorExtrasVisible(visible) {
+    var extras = document.getElementById('donor-root');
+    if (extras) extras.classList.toggle('hidden', !visible);
+  }
+
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function errText(body) {
     var d = body && body.detail;
@@ -238,6 +244,7 @@
 
   // ---------- signed-out view: one centered credentials card ----------
   function renderSignedOut(message) {
+    setDonorExtrasVisible(false);
     root.textContent = '';
     var intro = el('div', 'mx-auto max-w-md rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-900');
     intro.appendChild(el('p', 'font-semibold', '\uD83C\uDF81 Donate toys to San Francisco kids'));
@@ -283,6 +290,25 @@
     toReg.appendChild(toRegLink);
     login.appendChild(toReg);
     card.appendChild(login);
+
+    // Demo login (local MVP showcase): one click signs in as the seeded demo_donor account.
+    var demoBox = el('div', 'mt-4 rounded-xl border border-dashed border-stone-300 bg-stone-50 p-3 text-center');
+    demoBox.id = 'donor-demo-login-box';
+    var demoLoginBtn = el('button', 'w-full rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 shadow-sm hover:bg-stone-100 focus:outline-none focus:ring-4 focus:ring-rose-200', '\u2728 Try Demo Login');
+    demoLoginBtn.type = 'button'; demoLoginBtn.id = 'donor-demo-login';
+    var demoCaption = el('p', 'mt-2 text-xs text-stone-500', 'Demo account: demo_donor / DemoToys2026!');
+    demoCaption.id = 'donor-demo-caption';
+    var demoStatus = statusLine();
+    demoLoginBtn.addEventListener('click', function () {
+      demoLoginBtn.disabled = true; var lbl = demoLoginBtn.textContent; demoLoginBtn.textContent = 'Signing in as demo donor\u2026';
+      api('POST', '/api/donor/demo-login', {}).then(function (res) {
+        if (!res.ok) { setStatus(demoStatus, errText(res.body), false); return; }
+        renderDashboard(res.body, 'Signed in with the demo donor account.');
+      }).catch(function () { setStatus(demoStatus, 'Could not reach the server.', false); })
+        .then(function () { demoLoginBtn.disabled = false; demoLoginBtn.textContent = lbl; });
+    });
+    demoBox.appendChild(demoLoginBtn); demoBox.appendChild(demoCaption); demoBox.appendChild(demoStatus);
+    login.appendChild(demoBox);
 
     // Create account (separate form so password managers can tell the two apart)
     var reg = el('form', 'mt-5 space-y-3');
@@ -384,6 +410,7 @@
   }
 
   function renderDashboard(session, message) {
+    setDonorExtrasVisible(true);
     root.textContent = '';
     var donor = session.donor, stats = session.stats;
 

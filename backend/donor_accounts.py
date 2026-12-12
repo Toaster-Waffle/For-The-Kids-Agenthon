@@ -136,6 +136,39 @@ def _throttled(key: str) -> bool:
     return len(q) >= _MAX_FAILS
 
 
+# --- demo donor (local showcase login) --------------------------------------
+# A non-secret, public demo account for showing the project. The password is stored only as a salted scrypt hash.
+DEMO_USERNAME = "demo_donor"
+DEMO_EMAIL = "demo.donor@sftoydrive.example"
+DEMO_PASSWORD = "DemoToys2026!"
+DEMO_PLEDGE = {
+    "toy_types": ["educational_stem", "books_reading"],
+    "age_groups": ["6-8", "9-12"],
+    "estimated_value": 75.0,
+    "quantity": 4,
+    "dropoff_preference": "drop_off",
+    "notes": "LEGO STEM kits and illustrated chapter books for Mission District families.",
+}
+
+
+def ensure_demo_donor() -> Dict[str, Any]:
+    """Create the demo donor (idempotent, never duplicates) and give it one sample pledge if it has none."""
+    donor = db.donor_by_username(DEMO_USERNAME)
+    if donor is None:
+        donor = db.create_donor({
+            "full_name": "Maya Chen", "address": "742 Valencia St, San Francisco, CA 94110",
+            "email": DEMO_EMAIL, "username": DEMO_USERNAME,
+            "password_hash": hash_password(DEMO_PASSWORD), "auth_provider": "password",
+        })
+        if donor is None:  # created concurrently by another request
+            donor = db.donor_by_username(DEMO_USERNAME) or db.donor_by_email(DEMO_EMAIL)
+    if donor is None:
+        raise HTTPException(status_code=500, detail="Could not prepare the demo donor.")
+    if db.pledge_stats(donor["id"])["pledge_count"] == 0:
+        db.add_pledge(donor["id"], DEMO_PLEDGE)
+    return donor
+
+
 # --- routes -----------------------------------------------------------------
 @router.get("/options")
 def options() -> Dict[str, Any]:
@@ -215,6 +248,14 @@ async def social_login(request: Request, response: Response) -> DonorSession:
                 raise HTTPException(status_code=409, detail="Could not finish sign-in. Please try again.")
         else:
             response.status_code = 201
+    _start_session(request, response, donor["id"])
+    return _session_body(donor)
+
+
+@router.post("/demo-login", response_model=DonorSession)
+def demo_login(request: Request, response: Response) -> DonorSession:
+    """Local showcase: sign in as the seeded demo donor (demo_donor) with a real HttpOnly session cookie."""
+    donor = ensure_demo_donor()
     _start_session(request, response, donor["id"])
     return _session_body(donor)
 
