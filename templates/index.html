@@ -115,10 +115,13 @@
       }
       tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.tab); }); });
       window.showTab = show;
+      var initialHash = (window.location.hash || '').replace(/^#/, '');
+      if (initialHash && document.getElementById('panel-' + initialHash)) show(initialHash);
       if (document.body.dataset.mockMode === 'true') document.getElementById('mock-badge').classList.remove('hidden');
     })();
   </script>
   <script src="/static/recipient.js" defer></script>
+  <script src="/static/donor-account.js" defer></script>
   <script src="/static/donor.js" defer></script>
   <script src="/static/hr.js" defer></script>
 </body>

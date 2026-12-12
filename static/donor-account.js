@@ -68,7 +68,21 @@
     // Create account
     var reg = el('form', 'mt-4 ' + CARD);
     reg.id = 'donor-register-form'; reg.method = 'post'; reg.action = '/api/donor/register';
-    reg.appendChild(el('h2', 'text-lg font-semibold text-rose-800', 'Create your donor account'));
+    var regHead = el('div', 'flex flex-wrap items-center justify-between gap-2');
+    regHead.appendChild(el('h2', 'text-lg font-semibold text-rose-800', 'Create your donor account'));
+    var demoBtn = el('button', 'rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100', 'Fill demo credentials');
+    demoBtn.type = 'button';
+    demoBtn.addEventListener('click', function () {
+      var n = Math.floor(100 + Math.random() * 900);
+      reg.querySelector('#reg-full-name').value = 'Alex Rivera';
+      reg.querySelector('#reg-email').value = 'alex.donor' + n + '@example.com';
+      reg.querySelector('#reg-address').value = '742 Valencia St, San Francisco, CA 94110';
+      reg.querySelector('#reg-username').value = 'sfdonor' + n;
+      reg.querySelector('#reg-password').value = 'ToyDrive!2026#' + n;
+      setStatus(regStatus, 'Demo credentials filled — click Create account to register and save them in 1Password.', true);
+    });
+    regHead.appendChild(demoBtn);
+    reg.appendChild(regHead);
     var g = el('div', 'mt-3 grid gap-3 sm:grid-cols-2');
     g.appendChild(field({ id: 'reg-full-name', name: 'full_name', label: 'Full name', autocomplete: 'name' }));
     g.appendChild(field({ id: 'reg-email', name: 'email', label: 'Email', type: 'email', autocomplete: 'email' }));
@@ -102,6 +116,16 @@
         btn.disabled = true; btn.textContent = busyText;
         api('POST', url, data).then(function (res) {
           if (!res.ok) { setStatus(statusEl, errText(res.body), false); return; }
+          // Hint browser / 1Password to store the credentials on SPA submit.
+          try {
+            if (window.PasswordCredential && navigator.credentials && data.username && data.password) {
+              navigator.credentials.store(new window.PasswordCredential({
+                id: String(data.username),
+                password: String(data.password),
+                name: String(data.full_name || data.username)
+              })).catch(function () {});
+            }
+          } catch (_) {}
           // Give the password manager a beat to capture the submit before the form is replaced.
           setTimeout(function () { renderDashboard(res.body, null); }, 400);
           setStatus(statusEl, doneText, true);
