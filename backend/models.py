@@ -21,10 +21,10 @@ SF_PROPER_ZIPS = frozenset(
 )
 
 # Rough (min_lat, max_lat, min_lng, max_lng) box around mainland SF proper. Treasure Island (lat ~37.82),
-# Daly City / Brisbane (south of 37.70) and everything across the bridges fall outside it.
-SF_BBOX = (37.703, 37.812, -122.517, -122.355)
+# Daly City / Brisbane (south of 37.708), Yerba Buena Island (lng -122.362) and everything across the bridges fall outside it.
+SF_BBOX = (37.708, 37.812, -122.515, -122.380)
 
-_ZIP_RE = re.compile(r"^\s*(\d{5})(?:-\d{4})?\s*$")
+_ZIP_RE = re.compile(r"^\s*([0-9]{5})(?:-[0-9]{4})?\s*$", re.ASCII)
 
 
 def normalize_zip(value: Optional[str]) -> Optional[str]:

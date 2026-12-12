@@ -44,9 +44,10 @@
 #split-view.view-map #list-pane { display: none; }
 
 .map-overlay { position: absolute; z-index: 1000; font-size: .78rem; }
-.map-legend { top: .6rem; left: .6rem; display: flex; gap: .6rem; align-items: center; background: rgba(255,255,255,.94); border-radius: 999px; padding: .3rem .75rem; box-shadow: 0 1px 4px rgba(0,0,0,.2); color: #44403c; font-weight: 600; }
+.map-legend { top: .6rem; left: 52px; right: 3.6rem; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; background: rgba(255,255,255,.94); border-radius: 1rem; padding: .3rem .75rem; width: fit-content; box-shadow: 0 1px 4px rgba(0,0,0,.2); color: #44403c; font-weight: 600; }
 .map-legend .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .3rem; vertical-align: -1px; }
 .dot.in { background: #be123c; } .dot.near { background: #0f766e; }
+.dot.zip { background: rgba(34,197,94,.28); border: 1.5px dashed #15803d; border-radius: 3px; width: .8rem; height: .8rem; box-sizing: border-box; }
 .map-reset { bottom: 1.6rem; left: .6rem; background: #fff; border: 1px solid #d6d3d1; border-radius: .75rem; padding: .4rem .75rem; font-weight: 600; color: #44403c; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
 .map-reset:hover { background: #fafaf9; }
 #map-fallback.hidden { display: none; }
@@ -56,14 +57,28 @@
 .view-toggle button { border: 0; background: none; border-radius: 999px; padding: .45rem 1.4rem; font-weight: 700; font-size: .9rem; color: #57534e; cursor: pointer; }
 .view-toggle button.on { background: #e11d48; color: #fff; }
 
-/* map pins (Leaflet divIcons) */
+/* map pins: festive numbered present boxes (Leaflet divIcons) */
 .pin-wrap { background: none; border: 0; }
-.pin { position: relative; display: flex; align-items: center; justify-content: center; width: 58px; height: 26px; border-radius: 999px; color: #fff; font-size: .75rem; font-weight: 800; letter-spacing: .02em; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); transition: transform .15s, box-shadow .15s; transform-origin: 50% 100%; }
-.pin::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 10px; height: 10px; background: inherit; border-right: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateX(-50%) rotate(45deg); z-index: -1; }
-.pin.in { background: #be123c; }
-.pin.near { background: #0f766e; }
-.pin.active { transform: scale(1.22); box-shadow: 0 0 0 4px rgba(255,255,255,.9), 0 0 0 7px rgba(190,18,60,.35), 0 4px 10px rgba(0,0,0,.4); }
-.pin.near.active { box-shadow: 0 0 0 4px rgba(255,255,255,.9), 0 0 0 7px rgba(15,118,110,.35), 0 4px 10px rgba(0,0,0,.4); }
+.pin { position: relative; width: 34px; height: 38px; transform-origin: 50% 94%; transition: transform .16s ease, filter .16s ease; filter: drop-shadow(0 2px 2px rgba(0,0,0,.38)); }
+.present-svg { display: block; overflow: visible; }
+.pin .p-body, .pin .p-lid { stroke: #fff; stroke-width: 1.6; }
+.pin .p-rib { fill: #f6d77a; stroke: #fff; stroke-width: 0; }
+.pin .p-bow { fill: #f6d77a; stroke: #b8860b; stroke-width: .9; stroke-linejoin: round; }
+.pin .p-knot { fill: #fbe9a8; stroke: #b8860b; stroke-width: .9; }
+.pin.in .p-body { fill: #be123c; } .pin.in .p-lid { fill: #9f1239; }
+.pin.near .p-body { fill: #0f766e; } .pin.near .p-lid { fill: #115e59; }
+.pin-num { position: absolute; left: 3.5px; width: 27px; top: 17px; height: 18px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px; font-weight: 800; line-height: 1; letter-spacing: -.02em; text-shadow: 0 1px 1px rgba(0,0,0,.35); pointer-events: none; font-variant-numeric: tabular-nums; }
+.pin.wide .pin-num { font-size: 10.5px; }
+.pin.active { transform: scale(1.18); filter: drop-shadow(0 0 5px rgba(246,215,122,.95)) drop-shadow(0 0 2px rgba(255,255,255,.9)) drop-shadow(0 3px 3px rgba(0,0,0,.4)); }
+.pin-wrap:hover .pin { transform: scale(1.1); }
+.pin-wrap:hover .pin.active { transform: scale(1.18); }
+@media (prefers-reduced-motion: reduce) { .pin { transition: none; } }
+
+/* matching number badge on cards + popups */
+.card-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .35rem; }
+.card-head .tier-badge { margin-bottom: 0; }
+.num-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.7rem; height: 1.7rem; padding: 0 .4rem; border-radius: .55rem; color: #fff; font-weight: 800; font-size: .95rem; border: 2px solid #fff; box-shadow: 0 0 0 1.5px #f1c75b, 0 1px 3px rgba(0,0,0,.25); font-variant-numeric: tabular-nums; }
+.num-badge.in { background: #be123c; } .num-badge.near { background: #0f766e; }
 
 /* Zillow-style popup */
 .leaflet-popup-content-wrapper { border-radius: .9rem; padding: 0; }
@@ -87,3 +102,35 @@
   #online-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
   #online-list .drive-card + .drive-card { margin-top: 0; }
 }
+
+/* ---- Socials button + dropdown ---- */
+.socials { display: inline-block; }
+.socials-btn { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid #fbcfe8; background: linear-gradient(135deg, #fff1f2, #fdf2f8); color: #9f1239; border-radius: 999px; padding: .42rem .8rem; font-size: .85rem; font-weight: 700; cursor: pointer; box-shadow: 0 1px 2px rgba(190,18,60,.08); transition: background .15s, box-shadow .15s, transform .15s; }
+.socials-btn:hover { box-shadow: 0 3px 10px rgba(190,18,60,.18); transform: translateY(-1px); }
+.socials-btn:focus-visible { outline: 3px solid #fda4af; outline-offset: 2px; }
+.socials-btn .socials-ico { color: #e11d48; font-size: .8rem; }
+.socials-count { background: #e11d48; color: #fff; border-radius: 999px; font-size: .68rem; min-width: 1.1rem; height: 1.1rem; display: inline-flex; align-items: center; justify-content: center; padding: 0 .25rem; }
+.socials-chev { font-size: .75rem; transition: transform .2s ease; display: inline-block; }
+.socials.open .socials-chev { transform: rotate(180deg); }
+.socials.open .socials-btn { background: #ffe4e6; box-shadow: 0 0 0 3px rgba(225,29,72,.15); }
+.socials-menu[hidden] { display: none; }
+.socials-menu { position: fixed; z-index: 3000; min-width: 190px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid #fce7f3; border-radius: 1rem; padding: .45rem; box-shadow: 0 12px 30px rgba(120,53,15,.14), 0 2px 6px rgba(0,0,0,.06); animation: socials-pop .16s ease-out; transform-origin: top left; }
+@keyframes socials-pop { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .socials-menu { animation: none; } .socials-chev { transition: none; } }
+.socials-title { font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: #a16207; font-weight: 700; padding: .2rem .5rem .35rem; }
+.socials-item { display: flex; align-items: center; gap: .6rem; padding: .45rem .55rem; border-radius: .7rem; color: #292524; text-decoration: none; font-size: .88rem; font-weight: 600; transition: background .12s; }
+.socials-item:hover, .socials-item:focus-visible { background: #fff1f2; color: #9f1239; outline: none; }
+.social-badge { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; border-radius: .55rem; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: .72rem; font-weight: 800; background: #be123c; }
+.social-badge.p-instagram { background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af); }
+.social-badge.p-facebook { background: #1877f2; font-size: .95rem; }
+.social-badge.p-x { background: #111; }
+.social-badge.p-tiktok { background: #111; box-shadow: inset 2px 0 0 #25f4ee, inset -2px 0 0 #fe2c55; }
+.social-badge.p-youtube { background: #ff0000; font-size: .6rem; }
+.social-badge.p-linkedin { background: #0a66c2; }
+.social-badge.p-threads { background: #111; }
+.social-badge.p-bluesky { background: #1185fe; }
+.social-badge.p-pinterest { background: #e60023; }
+.social-badge.p-nextdoor { background: #8ed500; color: #1a3a00; }
+.social-name { flex: 1 1 auto; }
+.social-arrow { color: #a8a29e; font-size: .85rem; }
+.socials-item:hover .social-arrow { color: #be123c; }

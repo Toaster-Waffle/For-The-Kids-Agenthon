@@ -15,7 +15,10 @@ interactive map of mainland SF (**Leaflet + OpenStreetMap tiles, no API key need
 crimson "In your ZIP" and emerald "Nearby SF" pill pins, a legend and a **Reset SF View** button. The right pane scrolls
 on its own with the drive cards, and online / mail-in programs sit full-width below. On phones a **List | Map** toggle
 switches views. Pins and cards are synced: hover a card to highlight its pin, click a card or **View on map** to fly to the
-pin and open its popup, and click a pin to highlight and scroll to its card. The map auto-fits to the returned pins
+pin and open its popup, and click a pin to highlight and scroll to its card. Each pin is a festive wrapped-present box printed with
+the same 1-based number as its card (in-ZIP drives first, then nearby SF), and the searched ZIP's area is shaded faint green from
+`static/sf_zips.geojson` (Census ZCTA boundaries for the mainland SF ZIPs, simplified to ~4 decimals; the few PO-box-only ZIPs without a
+polygon fall back to a soft 750 m circle). The map auto-fits to the returned pins
 (max zoom 14; default view is centred on SF at `[37.76, -122.44]`, zoom 12).
 
 Cards carry optional `lat` / `lng` (online programs have `null`; coordinates outside mainland SF are dropped).

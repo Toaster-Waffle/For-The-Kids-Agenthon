@@ -62,7 +62,10 @@ async def _run_search(zip_code: str, kids_ages: Optional[str]) -> SearchResponse
         key = "search:%s:%s" % (zip_code, scout.parse_ages(kids_ages))
         hit = cache.get(key)
         if hit:
-            return SearchResponse(**hit)
+            try:
+                return SearchResponse(**hit)
+            except Exception:  # corrupt / schema-invalid cache row -> treat as a miss and refetch
+                pass
         result = await scout.search(zip_code, kids_ages)
         cache.set(key, result.model_dump())
         return result

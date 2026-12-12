@@ -32,7 +32,9 @@
   var TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var TILE_OPTS = { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' };
 
-  var map = null, markerLayer = null;
+  var ZIP_GEOJSON_URL = '/static/sf_zips.geojson';
+  var ZIP_STYLE = { fillColor: '#22c55e', fillOpacity: 0.16, color: '#15803d', weight: 2, opacity: 0.65, dashArray: '4 4', interactive: false };
+  var map = null, markerLayer = null, zipLayer = null, zipPromise = null, renderToken = 0;
   var items = [];        // [{c, tier, marker, cardEl}]
   var activeIdx = -1;
   var hasLeaflet = typeof window.L !== 'undefined';
@@ -62,7 +64,13 @@
     var art = el('article', 'drive-card' + (tier ? ' tier-' + tier : ''));
     if (idx != null) art.setAttribute('data-idx', String(idx));
     if (tier) {
-      art.appendChild(el('span', 'tier-badge ' + tier, tier === 'in' ? 'In your ZIP' : 'Nearby SF'));
+      // Number badge = the same 1-based number printed on this card's map pin.
+      var head = el('div', 'card-head');
+      var nb = el('span', 'num-badge ' + tier, String(idx + 1));
+      nb.setAttribute('aria-label', 'Listing number ' + (idx + 1));
+      head.appendChild(nb);
+      head.appendChild(el('span', 'tier-badge ' + tier, tier === 'in' ? 'In your ZIP' : 'Nearby SF'));
+      art.appendChild(head);
     }
     art.appendChild(el('h3', null, c.program_name));
     art.appendChild(el('p', 'org', c.organization));
@@ -90,12 +98,14 @@
       vm.addEventListener('click', function (e) { e.stopPropagation(); focusItem(idx, true); });
       actions.appendChild(vm);
     }
+    // One generic "Socials" button whose cute dropdown lists every valid social link.
+    var socials = [];
     (c.social_links || []).forEach(function (s) {
-      var u = safeUrl(s.url); if (!u) return;
-      var chip = el('a', 'chip', s.platform);
-      chip.href = u; chip.target = '_blank'; chip.rel = 'noopener noreferrer';
-      actions.appendChild(chip);
+      var u = safeUrl(s && s.url); if (!u) return;
+      if (socials.some(function (x) { return x.url === u; })) return;
+      socials.push({ platform: (s.platform && String(s.platform).trim()) || 'Website', url: u });
     });
+    if (socials.length) actions.appendChild(socialsMenu(socials, c.program_name));
     var flag = el('button', 'btn-ghost', '\u2691 Flag listing');
     flag.type = 'button';
     flag.title = 'Report an unverified or out-of-date listing';
@@ -117,11 +127,113 @@
     return art;
   }
 
+
+  /* ---------------- Socials dropdown ---------------- */
+  var openSocials = null; // { wrap, btn, menu }
+  var PLATFORM_GLYPH = {
+    instagram: 'IG', facebook: 'f', x: '\u{1D54F}', tiktok: '\u266A',
+    youtube: '\u25B6', linkedin: 'in', threads: '@', bluesky: '\u2601', pinterest: 'P', nextdoor: 'N', linktree: '\u{1F333}'
+  };
+  function platformKey(name, url) {
+    var s = (name + ' ' + url).toLowerCase();
+    if (/instagram/.test(s)) return 'instagram';
+    if (/facebook|fb\.com/.test(s)) return 'facebook';
+    if (/tiktok/.test(s)) return 'tiktok';
+    if (/youtube|youtu\.be/.test(s)) return 'youtube';
+    if (/linkedin/.test(s)) return 'linkedin';
+    if (/threads/.test(s)) return 'threads';
+    if (/bluesky|bsky/.test(s)) return 'bluesky';
+    if (/pinterest/.test(s)) return 'pinterest';
+    if (/nextdoor/.test(s)) return 'nextdoor';
+    if (/linktree/.test(s)) return 'linktree';
+    if (/twitter|(^|[\s\/.])x\.com|\bx\b/.test(s)) return 'x';
+    return 'other';
+  }
+  function closeSocials(refocus) {
+    if (!openSocials) return;
+    var s = openSocials; openSocials = null;
+    s.wrap.classList.remove('open');
+    s.btn.setAttribute('aria-expanded', 'false');
+    s.menu.hidden = true;
+    if (refocus) s.btn.focus();
+  }
+  function placeSocials(btn, menu) {
+    // position: fixed, so the scrollable list pane / cards can never clip the menu
+    var r = btn.getBoundingClientRect();
+    var mw = menu.offsetWidth, mh = menu.offsetHeight;
+    var left = Math.min(Math.max(8, r.left), window.innerWidth - mw - 8);
+    var top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 8 && r.top - mh - 6 > 8) top = r.top - mh - 6;
+    menu.style.left = left + 'px';
+    menu.style.top = Math.max(8, top) + 'px';
+  }
+  function socialsMenu(socials, programName) {
+    var wrap = el('div', 'socials');
+    var btn = el('button', 'socials-btn');
+    btn.type = 'button';
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-label', 'Socials for ' + programName);
+    btn.appendChild(el('span', 'socials-ico', '\u2665'));
+    btn.appendChild(el('span', null, 'Socials'));
+    btn.appendChild(el('span', 'socials-count', String(socials.length)));
+    var chev = el('span', 'socials-chev', '\u25BE'); chev.setAttribute('aria-hidden', 'true');
+    btn.appendChild(chev);
+
+    var menu = el('div', 'socials-menu');
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    menu.appendChild(el('div', 'socials-title', '\u2728 Find them on'));
+    socials.forEach(function (s) {
+      var key = platformKey(s.platform, s.url);
+      var a = el('a', 'socials-item');
+      a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.setAttribute('role', 'menuitem');
+      var badge = el('span', 'social-badge p-' + key, key === 'other' ? '\u{1F310}' : PLATFORM_GLYPH[key]);
+      badge.setAttribute('aria-hidden', 'true');
+      a.appendChild(badge);
+      var nm = s.platform.charAt(0).toUpperCase() + s.platform.slice(1);
+      if (key === 'x' && /twitter/i.test(s.platform)) nm = 'X (Twitter)';
+      a.appendChild(el('span', 'social-name', nm));
+      var arr = el('span', 'social-arrow', '\u2197'); arr.setAttribute('aria-hidden', 'true');
+      a.appendChild(arr);
+      a.addEventListener('click', function (e) { e.stopPropagation(); setTimeout(function () { closeSocials(false); }, 0); });
+      menu.appendChild(a);
+    });
+
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var wasOpen = openSocials && openSocials.btn === btn;
+      closeSocials(false);
+      if (wasOpen) return;
+      menu.hidden = false;
+      wrap.classList.add('open');
+      btn.setAttribute('aria-expanded', 'true');
+      placeSocials(btn, menu);
+      openSocials = { wrap: wrap, btn: btn, menu: menu };
+    });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!openSocials || openSocials.btn !== btn) btn.click(); var f = menu.querySelector('a'); if (f) f.focus(); }
+    });
+    wrap.addEventListener('click', function (e) { e.stopPropagation(); });
+    menu.addEventListener('click', function (e) { e.stopPropagation(); });
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    return wrap;
+  }
+  document.addEventListener('click', function () { closeSocials(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && openSocials) closeSocials(true); });
+  window.addEventListener('resize', function () { closeSocials(false); });
+  document.addEventListener('scroll', function () { closeSocials(false); }, true);
+
   /* ---------------- map ---------------- */
   function ensureMap() {
     if (map || !hasLeaflet) return;
     map = L.map(mapEl, { center: SF_CENTER, zoom: SF_ZOOM, minZoom: 11, maxBounds: SF_BOUNDS, maxBoundsViscosity: 0.7, zoomControl: true });
     L.tileLayer(TILE_URL, TILE_OPTS).addTo(map);
+    // ZIP highlight lives in its own pane below markers/popups and never takes clicks.
+    map.createPane('zipPane').style.zIndex = 350;
+    map.getPane('zipPane').style.pointerEvents = 'none';
     markerLayer = L.layerGroup().addTo(map);
     map.on('click', function () { if (activeIdx >= 0) { items[activeIdx].pinned = false; setActive(-1); } });
   }
@@ -131,21 +243,72 @@
     setTimeout(function () { map.invalidateSize(); }, 30);
   }
 
+  /* ---- ZIP-area highlight ---- */
+  function loadZips() {
+    // Fetched once, then served from memory. Resolves to a FeatureCollection, or null if unavailable.
+    if (!zipPromise) {
+      zipPromise = fetch(ZIP_GEOJSON_URL)
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (fc) { return fc && Array.isArray(fc.features) ? fc : null; })
+        .catch(function () { return null; });
+    }
+    return zipPromise;
+  }
+
+  function clearZipArea() {
+    if (zipLayer && map) map.removeLayer(zipLayer);
+    zipLayer = null;
+  }
+
+  // Draws the searched ZIP's area (faint green). Returns its LatLngBounds when a real polygon was drawn.
+  function drawZipArea(data, fc) {
+    clearZipArea();
+    if (!map || data.outside_sf || !data.zip_code) return null;
+    var feats = fc ? fc.features.filter(function (f) { return f.properties && f.properties.zip === data.zip_code; }) : [];
+    if (feats.length) {
+      zipLayer = L.geoJSON({ type: 'FeatureCollection', features: feats }, { pane: 'zipPane', style: function () { return ZIP_STYLE; }, interactive: false }).addTo(map);
+      return zipLayer.getBounds();
+    }
+    // Fallback: a few ZIPs (PO-box-only) have no boundary polygon -> soft circle around the ZIP centre.
+    if (Array.isArray(data.zip_center) && data.zip_center.length === 2) {
+      zipLayer = L.circle(data.zip_center, { pane: 'zipPane', radius: 750, fillColor: ZIP_STYLE.fillColor, fillOpacity: ZIP_STYLE.fillOpacity, color: ZIP_STYLE.color, weight: ZIP_STYLE.weight, opacity: ZIP_STYLE.opacity, dashArray: ZIP_STYLE.dashArray, interactive: false }).addTo(map);
+      return zipLayer.getBounds();
+    }
+    return null;
+  }
+
+  /* ---- numbered "wrapped present" pins ---- */
+  // Design: bow + ribbon band live on the LID only; the number sits alone on the plain box body underneath,
+  // so the ribbon never crosses (or busies) the digits. Colours: crimson = in your ZIP, pine green = nearby.
+  var PRESENT_SVG =
+    '<svg class="present-svg" viewBox="0 0 34 38" width="34" height="38" aria-hidden="true" focusable="false">' +
+      '<ellipse cx="17" cy="36.4" rx="11" ry="1.6" fill="rgba(0,0,0,.22)"/>' +
+      '<rect class="p-body" x="3.5" y="16" width="27" height="19.5" rx="4" />' +
+      '<rect class="p-lid" x="1.5" y="11.5" width="31" height="7.5" rx="3" />' +
+      '<rect class="p-rib" x="14.6" y="11.5" width="4.8" height="7.5" />' +
+      '<path class="p-bow" d="M17 11.2C13.2 11.8 8.8 10.6 8.6 7.2C8.4 4 12.6 3 14.8 5.2C16 6.4 16.8 8.6 17 11.2Z"/>' +
+      '<path class="p-bow" d="M17 11.2C20.8 11.8 25.2 10.6 25.4 7.2C25.6 4 21.4 3 19.2 5.2C18 6.4 17.2 8.6 17 11.2Z"/>' +
+      '<circle class="p-knot" cx="17" cy="9.6" r="2.3"/>' +
+    '</svg>';
+
   function pinIcon(it, active) {
-    var zipTxt = it.c.zip_code || '\u2022';
+    var n = String(it.num); // integer we generated ourselves - safe to inline
     return L.divIcon({
       className: 'pin-wrap',
-      html: '<div class="pin ' + it.tier + (active ? ' active' : '') + '"><span>' + zipTxt + '</span></div>',
-      iconSize: [58, 34],
-      iconAnchor: [29, 34],
-      popupAnchor: [0, -32]
+      html: '<div class="pin ' + it.tier + (active ? ' active' : '') + (n.length > 2 ? ' wide' : '') + '">' + PRESENT_SVG + '<span class="pin-num">' + n + '</span></div>',
+      iconSize: [34, 38],
+      iconAnchor: [17, 36],
+      popupAnchor: [0, -34]
     });
   }
 
   function popupContent(it, idx) {
     var c = it.c;
     var box = el('div', 'map-popup');
-    box.appendChild(el('span', 'tier-badge ' + it.tier, it.tier === 'in' ? 'In your ZIP' : 'Nearby SF'));
+    var head = el('div', 'card-head');
+    head.appendChild(el('span', 'num-badge ' + it.tier, String(it.num)));
+    head.appendChild(el('span', 'tier-badge ' + it.tier, it.tier === 'in' ? 'In your ZIP' : 'Nearby SF'));
+    box.appendChild(head);
     box.appendChild(el('h4', null, c.program_name));
     box.appendChild(el('p', 'pp-org', c.organization + (c.zip_code ? ' \u00B7 ' + c.zip_code : '')));
     if (c.dates_or_deadline) box.appendChild(el('p', 'pp-line', '\uD83D\uDDD3 ' + c.dates_or_deadline));
@@ -187,10 +350,15 @@
     });
   }
 
-  function fitPins(zipCenter) {
+  function fitPins(zipCenter, zipBounds) {
     if (!map) return;
     var pts = items.filter(function (it) { return it.marker; }).map(function (it) { return [it.c.lat, it.c.lng]; });
-    if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 14, animate: false });
+    if (zipBounds && zipBounds.isValid()) {
+      // keep the highlighted ZIP area in view together with the pins
+      var b = L.latLngBounds(pts); b.extend(zipBounds);
+      map.fitBounds(b, { padding: [40, 40], maxZoom: 14, animate: false });
+    }
+    else if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 14, animate: false });
     else if (pts.length === 1) map.setView(pts[0], 14, { animate: false });
     else if (zipCenter) map.setView(zipCenter, 14, { animate: false });
     else map.setView(SF_CENTER, SF_ZOOM, { animate: false });
@@ -257,11 +425,13 @@
     map.flyTo(SF_CENTER, SF_ZOOM, { duration: 0.6 });
   });
   window.addEventListener('tab-shown', function (e) { if (e.detail === 'find') refreshMap(); });
+  loadZips(); // warm the cache so the ZIP highlight appears instantly on first search
   window.addEventListener('resize', function () { if (map) map.invalidateSize(); });
 
   /* ---------------- render ---------------- */
   function render(data) {
     items = []; activeIdx = -1;
+    closeSocials(false);
     listEl.textContent = '';
     onlineList.textContent = '';
     banner.textContent = '';
@@ -283,6 +453,7 @@
     var online = data.online || [];
     inZip.forEach(function (c) { items.push({ c: c, tier: 'in' }); });
     nearby.forEach(function (c) { items.push({ c: c, tier: 'near' }); });
+    items.forEach(function (it, i) { it.num = i + 1; }); // 1-based: in_zip first, then nearby_sf
 
     var pinCount = items.filter(function (it) { return hasCoords(it.c); }).length;
     summary.textContent = '';
@@ -326,10 +497,17 @@
       show(document.getElementById('map-fallback'), false);
       ensureMap();
       map.closePopup();
+      clearZipArea();
       buildMarkers();
-      map.invalidateSize();
-      fitPins(data.zip_center);
-      refreshMap();
+      var token = ++renderToken;
+      var finish = function (fc) {
+        if (token !== renderToken) return; // a newer search replaced this one
+        var zb = drawZipArea(data, fc);
+        map.invalidateSize();
+        fitPins(data.zip_center, zb);
+        refreshMap();
+      };
+      loadZips().then(finish);
     } else {
       show(document.getElementById('map-fallback'), true);
     }
