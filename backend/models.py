@@ -1,10 +1,11 @@
 """Pydantic v2 schemas + the strict mainland-SF-proper ZIP helper."""
 from __future__ import annotations
 
+import math
 import re
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # ---------------------------------------------------------------------------
 # SF proper ZIP bubble
@@ -18,6 +19,10 @@ SF_PROPER_ZIPS = frozenset(
     + [str(z) for z in range(94131, 94135)]
     + ["94158"]
 )
+
+# Rough (min_lat, max_lat, min_lng, max_lng) box around mainland SF proper. Treasure Island (lat ~37.82),
+# Daly City / Brisbane (south of 37.70) and everything across the bridges fall outside it.
+SF_BBOX = (37.703, 37.812, -122.517, -122.355)
 
 _ZIP_RE = re.compile(r"^\s*(\d{5})(?:-\d{4})?\s*$")
 
@@ -88,11 +93,35 @@ class ToyDriveCard(BaseModel):
     eligibility: Optional[str] = None
     direct_link: Optional[str] = None
     social_links: List[SocialLink] = Field(default_factory=list)
+    # Map coordinates; None for online / mail-in programs and for anything outside mainland SF proper.
+    lat: Optional[float] = None
+    lng: Optional[float] = None
 
     @field_validator("direct_link", mode="before")
     @classmethod
     def _link_ok(cls, v):
         return safe_http_url(v)
+
+    @field_validator("lat", "lng", mode="before")
+    @classmethod
+    def _coord_num(cls, v):
+        if v in (None, ""):
+            return None
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return f if math.isfinite(f) else None
+
+    @model_validator(mode="after")
+    def _coords_in_sf(self):
+        # Both or neither, and only inside the mainland-SF bounding box (excludes Treasure Island, Daly City, bridges).
+        if self.lat is None or self.lng is None or not (
+            SF_BBOX[0] <= self.lat <= SF_BBOX[1] and SF_BBOX[2] <= self.lng <= SF_BBOX[3]
+        ):
+            self.lat = None
+            self.lng = None
+        return self
 
 
 class SearchRequest(BaseModel):
@@ -118,6 +147,7 @@ class SearchRequest(BaseModel):
 class SearchResponse(BaseModel):
     zip_code: str
     outside_sf: bool = False
+    zip_center: Optional[List[float]] = None  # [lat, lng] of the searched SF ZIP, for the map
     notice: Optional[str] = None
     mode: str = "live"  # "mock" | "live"
     kids_ages: List[int] = Field(default_factory=list)

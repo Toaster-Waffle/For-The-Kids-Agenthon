@@ -8,6 +8,20 @@ web search) for current 2026 programs and returns three tiers: `in_zip`, `nearby
 Two more tabs: **Donate Toys (Coming Soon)**, an AI-assisted donor/nonprofit listing preview, and **Need Human Help?**,
 an escalation form that logs requests for human review.
 
+## Zillow-style SF Map View
+
+Search results use a split-screen layout inspired by Zillow's San Francisco page. On desktop the left ~54% is a sticky
+interactive map of mainland SF (**Leaflet + OpenStreetMap tiles, no API key needed**; CARTO's Voyager raster URL now returns watermarked "API KEY REQUIRED" tiles to keyless clients, so it is a one-line swap in `static/recipient.js` if you have a CARTO key) with
+crimson "In your ZIP" and emerald "Nearby SF" pill pins, a legend and a **Reset SF View** button. The right pane scrolls
+on its own with the drive cards, and online / mail-in programs sit full-width below. On phones a **List | Map** toggle
+switches views. Pins and cards are synced: hover a card to highlight its pin, click a card or **View on map** to fly to the
+pin and open its popup, and click a pin to highlight and scroll to its card. The map auto-fits to the returned pins
+(max zoom 14; default view is centred on SF at `[37.76, -122.44]`, zoom 12).
+
+Cards carry optional `lat` / `lng` (online programs have `null`; coordinates outside mainland SF are dropped).
+`MOCK_MODE=true` ships 30 sample drives across 21 SF ZIPs, so the demo works with no API key. The live xAI search
+and 1Password Environments / `op run` support (`.env.example` placeholders, the 503 missing-key message) are unchanged.
+
 ## Geographic scope (SF proper bubble)
 
 Allowed ZIPs: **94102-94129, 94131-94134 and 94158**.
@@ -82,12 +96,12 @@ Optional env vars: `XAI_MODEL` (default `grok-4-fast`), `CACHE_TTL_SECONDS` (def
 ```json
 {
   "zip_code": "94110", "outside_sf": false, "notice": null, "mode": "mock", "kids_ages": [3, 7],
-  "in_zip": [ToyDriveCard], "nearby_sf": [ToyDriveCard], "online": [ToyDriveCard], "disclaimer": "..."
+  "zip_center": [37.7486, -122.4156], "in_zip": [ToyDriveCard], "nearby_sf": [ToyDriveCard], "online": [ToyDriveCard], "disclaimer": "..."
 }
 ```
 
 `ToyDriveCard`: `program_name`, `organization`, `zip_code` (null for online), `address`, `distance_note`, `dates_or_deadline`,
-`eligibility`, `direct_link`, `social_links: [{platform, url}]`. Everything except `program_name` / `organization` may be null.
+`eligibility`, `direct_link`, `social_links: [{platform, url}]`, `lat`, `lng` (map coordinates, null for online programs). Everything except `program_name` / `organization` may be null.
 Errors: 422 for an invalid ZIP format; 503 `{detail: {error: "missing_api_key", message}}` for live mode without a key; 502 if xAI fails.
 
 ## Project layout and ownership (from `AGENTS.md`)
