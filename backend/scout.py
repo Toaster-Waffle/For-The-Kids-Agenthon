@@ -15,14 +15,21 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .models import (
+    LOCATION_HELP,
+    SF_BBOX,
     SF_PROPER_ZIPS,
+    LocationError,
+    ResolvedLocation,
     SearchResponse,
     SocialLink,
     ToyDriveCard,
+    age_focus_label,
+    ages_match,
     is_sf_proper_zip,
     normalize_zip,
     parse_ages,
-)
+    resolve_location_input,
+)  # noqa: F401  (resolve_location_input is re-exported for main.py)
 
 XAI_RESPONSES_URL = "https://api.x.ai/v1/responses"
 DEFAULT_MODEL = "grok-4-fast"
@@ -229,6 +236,60 @@ _SF_DRIVES: List[Dict[str, Any]] = [
        "Open to Portola and Excelsior families", "https://sfpl.org/", ll=(37.7288, -122.4080)),
 ]
 
+# ---------------------------------------------------------------------------
+# Age fit (sample data): which kids each drive suits best. Inclusive (min, max) in years.
+# Live-mode cards get the same fields from the model's answer or from infer_age_range().
+# ---------------------------------------------------------------------------
+_AGE_PROFILES: Dict[str, Any] = {
+    "Holiday Toy & Gift Giveaway": (0, 17),
+    "Angel Tree \u2013 San Francisco": (0, 12),
+    "SoMa Holiday Toy Distribution": (0, 12),
+    "SoMa Family Gift Night": (0, 14),
+    "Chinatown Holiday Gift Program": (0, 17),
+    "Chinatown Branch Giving Tree": (5, 11),
+    "North Beach Toy & Book Drive": (5, 11),
+    "Potrero Holiday Toy Table": (0, 8),
+    "Mission Bay Toy & Book Drive": (5, 11),
+    "Mission Holiday Toy Giveaway": (0, 12),
+    "Mission Branch Giving Tree": (0, 17),
+    "Bernal Heights Neighborhood Toy Drive": (0, 8),
+    "Excelsior Giving Tree": (0, 17),
+    "Glen Park Holiday Toy Collection": (12, 17),
+    "Noe Valley Holiday Giving Tree": (0, 4),
+    "Western Addition Toy Drive": (12, 17),
+    "Presidio Branch Giving Tree": (5, 11),
+    "Haight-Ashbury Holiday Toy Drive": (12, 17),
+    "Marina Neighbors Toy Drive": (5, 11),
+    "Richmond Holiday Toy Drive": (0, 8),
+    "Outer Richmond Toy Collection": (12, 17),
+    "Sunset Neighborhood Toy Drive": (0, 17),
+    "Sunset Branch Holiday Toy Table": (5, 11),
+    "Parkside Holiday Giving Tree": (0, 4),
+    "West Portal Toy Drive": (0, 8),
+    "Stonestown Family Toy Drive": (12, 17),
+    "Bayview Holiday Toy Drive": (8, 14),
+    "Toys for Tots \u2013 Bayview Distribution": (0, 12),
+    "Visitacion Valley Giving Tree": (0, 4),
+    "Portola Holiday Toy Drive": (5, 11),
+    # online / mail-in
+    "USPS Operation Santa": (5, 12),
+    "Toys for Tots \u2013 Request Toys": (0, 12),
+    "Salvation Army Angel Tree": (0, 12),
+    "211 Gift & Holiday Assistance Search": (0, 17),
+}
+
+
+def _with_age_profile(card: Dict[str, Any]) -> Dict[str, Any]:
+    rng = _AGE_PROFILES.get(card["program_name"])
+    if rng:
+        card["age_min"], card["age_max"] = rng
+        card["age_focus"] = age_focus_label(*rng)
+    return card
+
+
+_SF_DRIVES = [_with_age_profile(d) for d in _SF_DRIVES]
+
+
 # Approximate centroids of the mainland SF-proper ZIPs (used for distance notes and as a map fallback).
 SF_ZIP_CENTERS: Dict[str, Any] = {
     "94102": (37.7799, -122.4189), "94103": (37.7727, -122.4119), "94104": (37.7916, -122.4020),
@@ -263,6 +324,8 @@ _ONLINE_PROGRAMS: List[Dict[str, Any]] = [
        "https://www.211.org/", [], "Phone / online"),
 ]
 
+_ONLINE_PROGRAMS = [_with_age_profile(d) for d in _ONLINE_PROGRAMS]
+
 
 def _miles(a, b) -> float:
     """Great-circle distance in miles between two (lat, lng) points."""
@@ -276,9 +339,112 @@ def zip_center(zip_code: Optional[str]) -> Optional[List[float]]:
     return list(c) if c else None
 
 
-def _mock_search(zip_code: str, ages: List[int]) -> SearchResponse:
+
+# ---------------------------------------------------------------------------
+# Age fit helpers
+# ---------------------------------------------------------------------------
+_AGE_RANGE_RE = re.compile(r"(?<![0-9$])([0-9]{1,2})\s*(?:-|\u2013|\u2014|to|through|thru)\s*([0-9]{1,2})(?![0-9])", re.ASCII)
+
+
+def infer_age_range(card: ToyDriveCard):
+    """Best-effort (min, max) from a card's text when the source gave no explicit ages."""
+    text = " ".join(filter(None, [card.eligibility, card.program_name])).lower()
+    m = _AGE_RANGE_RE.search(text)
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        if 0 <= a <= b <= 18:
+            return a, b
+    m = re.search(r"(?:up to|under|through|ages?\s+up to)\s+(?:age\s+)?([0-9]{1,2})\b", text, re.ASCII)
+    if m and 0 < int(m.group(1)) <= 18:
+        return 0, int(m.group(1))
+    if re.search(r"\b(?:teens?|teenagers?|tweens?|high[- ]school)\b", text):
+        return 12, 17
+    if re.search(r"\b(?:babies|baby|infants?|toddlers?|preschool)\b", text):
+        return 0, 4
+    return 0, 17  # "children and families" / open to all
+
+
+def apply_ages(cards: List[ToyDriveCard], ages: List[int]) -> List[ToyDriveCard]:
+    """Fill in missing age info, flag drives that cover an entered age, and put matches first.
+
+    The sort is stable, so the existing (distance) order is preserved within matches and within non-matches.
+    """
+    for c in cards:
+        if c.age_min is None or c.age_max is None:
+            c.age_min, c.age_max = infer_age_range(c)
+        c.age_focus = c.age_focus or age_focus_label(c.age_min, c.age_max)
+        c.age_match = ages_match(c.age_min, c.age_max, ages)
+    if ages:
+        cards.sort(key=lambda c: not c.age_match)
+    return cards
+
+
+# ---------------------------------------------------------------------------
+# Address / ZIP / neighborhood -> SF ZIP (keyless OpenStreetMap Nominatim for street addresses)
+# ---------------------------------------------------------------------------
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_UA = "ForTheKidsSF/1.0"
+NOMINATIM_TIMEOUT = 2.5
+
+
+def _nearest_zip(lat: float, lng: float) -> Optional[str]:
+    best, best_d = None, 1e9
+    for z, c in SF_ZIP_CENTERS.items():
+        d = _miles(c, (lat, lng))
+        if d < best_d:
+            best, best_d = z, d
+    return best
+
+
+async def geocode_address(text: str) -> Optional[Dict[str, Any]]:
+    """Look an address up on OpenStreetMap Nominatim (no API key). Returns {zip_code, lat, lng} or None on any failure."""
+    q = text if re.search(r"san\s+francisco|\bsf\b", text, re.I) else text + ", San Francisco, CA"
+    params = {
+        "q": q, "format": "jsonv2", "addressdetails": 1, "limit": 1, "countrycodes": "us",
+        "viewbox": "-122.55,37.84,-122.33,37.65", "bounded": 0,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(NOMINATIM_TIMEOUT), headers={"User-Agent": NOMINATIM_UA}) as client:
+            resp = await client.get(NOMINATIM_URL, params=params)
+        if resp.status_code != 200:
+            return None
+        hits = resp.json()
+        if not isinstance(hits, list) or not hits:
+            return None
+        hit = hits[0]
+        lat, lng = float(hit["lat"]), float(hit["lon"])
+        if not (math.isfinite(lat) and math.isfinite(lng)):
+            return None
+    except Exception:  # timeouts, DNS, bad JSON... a failed lookup must never break search
+        return None
+    addr = hit.get("address") or {}
+    post = normalize_zip(str(addr.get("postcode", "")).split("-")[0]) if addr.get("postcode") else None
+    inside = SF_BBOX[0] <= lat <= SF_BBOX[1] and SF_BBOX[2] <= lng <= SF_BBOX[3]
+    if not post and inside:
+        post = _nearest_zip(lat, lng)
+    if not post:
+        return None
+    return {"zip_code": post, "lat": lat if inside else None, "lng": lng if inside else None}
+
+
+async def resolve_location(text: str) -> ResolvedLocation:
+    """ZIP / neighborhood / street address -> ResolvedLocation. Raises LocationError (-> HTTP 422) if nothing works."""
+    loc = resolve_location_input(text)
+    if loc.street_address and not loc.outside_sf:
+        geo = await geocode_address(text)
+        if geo:
+            loc.zip_code = geo["zip_code"]
+            loc.outside_sf = not is_sf_proper_zip(geo["zip_code"])
+            loc.lat, loc.lng = geo["lat"], geo["lng"]
+    if not loc.zip_code:
+        raise LocationError(LOCATION_HELP)
+    return loc
+
+
+def _mock_search(zip_code: str, ages: List[int], place: Optional[str] = None, point=None) -> SearchResponse:
     outside = not is_sf_proper_zip(zip_code)
     center = None if outside else SF_ZIP_CENTERS.get(zip_code, SF_DEFAULT_CENTER)
+    origin = tuple(point) if (point and not outside) else center  # exact address if we have one, else the ZIP centre
     in_zip, others = [], []
     for d in _SF_DRIVES:
         d = dict(d)
@@ -286,15 +452,20 @@ def _mock_search(zip_code: str, ages: List[int]) -> SearchResponse:
             d["distance_note"] = "In your ZIP code"
             in_zip.append(d)
         else:
-            if center:
-                mi = _miles(center, (d["lat"], d["lng"]))
+            if origin:
+                mi = _miles(origin, (d["lat"], d["lng"]))
                 d["_mi"] = mi
                 d["distance_note"] = "Nearby in San Francisco (ZIP %s, about %.1f mi away)" % (d["zip_code"], mi)
             else:
                 d["distance_note"] = "In San Francisco (ZIP %s)" % d["zip_code"]
             others.append(d)
+    # Age-matching drives first (when ages were entered), nearest first within each group.
+    for d in in_zip + others:
+        d["age_match"] = ages_match(d.get("age_min"), d.get("age_max"), ages)
+    if ages:
+        in_zip.sort(key=lambda d: not d["age_match"])
     if center:
-        others.sort(key=lambda d: d["_mi"])
+        others.sort(key=lambda d: (not d["age_match"] if ages else False, d["_mi"]))
         nearby = others[:10]
     else:
         # Outside SF: show one drive per ZIP first so pins spread across the whole city.
@@ -305,17 +476,20 @@ def _mock_search(zip_code: str, ages: List[int]) -> SearchResponse:
         nearby = (spread + rest)[:12]
     for d in in_zip + nearby:
         d.pop("_mi", None)
-    online = [dict(p) for p in _ONLINE_PROGRAMS]
+    online = [dict(p, age_match=ages_match(p.get("age_min"), p.get("age_max"), ages)) for p in _ONLINE_PROGRAMS]
+    if ages:
+        online.sort(key=lambda d: not d["age_match"])
     return SearchResponse(
         zip_code=zip_code,
         outside_sf=outside,
         zip_center=list(center) if center else None,
-        notice=OUTSIDE_SF_NOTICE.format(zip=zip_code) if outside else (
+        notice=OUTSIDE_SF_NOTICE.format(zip=place or zip_code) if outside else (
             None if in_zip else
             "We don't have a listing in %s yet, but these nearby San Francisco programs and online options may help." % zip_code
         ),
         mode="mock",
         kids_ages=ages,
+        search_point=list(point) if (point and not outside) else None,
         in_zip=[ToyDriveCard(**d) for d in in_zip],
         nearby_sf=[ToyDriveCard(**d) for d in nearby],
         online=[ToyDriveCard(**d) for d in online],
@@ -335,14 +509,18 @@ _SYSTEM_PROMPT = (
     "anything across a bridge in in_zip or nearby_sf. Respond with ONLY a JSON object of the form "
     '{"in_zip":[...],"nearby_sf":[...],"online":[...]} where every item has the keys: program_name, '
     "organization, zip_code, address, distance_note, dates_or_deadline, eligibility, direct_link, "
-    'social_links (array of {"platform","url"}), lat, lng (decimal-degree WGS84 coordinates of the street '
+    'social_links (array of {"platform","url"}), age_min, age_max (integers 0-17: the youngest and oldest child the program is best suited for, e.g. 0 and 4 for a babies/toddlers drive, 12 and 17 for a teen gift-card drive, 0 and 17 when all ages are welcome), lat, lng (decimal-degree WGS84 coordinates of the street '
     "address, only if you are confident; they must fall inside mainland San Francisco). Use null for unknown values. online items are verified "
     "nationwide online / mail-in programs and have zip_code null."
 )
 
 
-def _user_prompt(zip_code: str, ages: List[int], outside: bool) -> str:
+def _user_prompt(zip_code: str, ages: List[int], outside: bool, place: Optional[str] = None) -> str:
     ages_txt = ", ".join(map(str, ages)) if ages else "not specified"
+    if ages:
+        ages_txt += " (prefer programs that suit these ages and fill age_min/age_max accurately)"
+    if place and not outside:
+        zip_code = "%s (near %s)" % (zip_code, place)
     if outside:
         return (
             "The family entered ZIP %s, which is outside San Francisco proper. Return in_zip as an empty "
@@ -437,14 +615,14 @@ def filter_tiers(zip_code: str, in_zip: List[ToyDriveCard], nearby: List[ToyDriv
     return clean_in, clean_near, clean_online
 
 
-async def _live_search(zip_code: str, ages: List[int]) -> SearchResponse:
+async def _live_search(zip_code: str, ages: List[int], place: Optional[str] = None, point=None) -> SearchResponse:
     key = _api_key()
     outside = not is_sf_proper_zip(zip_code)
     body = {
         "model": os.getenv("XAI_MODEL", DEFAULT_MODEL),
         "input": [
             {"role": "system", "content": _SYSTEM_PROMPT},
-            {"role": "user", "content": _user_prompt(zip_code, ages, outside)},
+            {"role": "user", "content": _user_prompt(zip_code, ages, outside, place)},
         ],
         "tools": [{"type": "web_search"}],
     }
@@ -471,22 +649,33 @@ async def _live_search(zip_code: str, ages: List[int]) -> SearchResponse:
         in_zip = []
     if not online:
         online = [ToyDriveCard(**p) for p in _ONLINE_PROGRAMS]
-    notice = OUTSIDE_SF_NOTICE.format(zip=zip_code) if outside else (
+    nearby = nearby[:8]
+    apply_ages(in_zip, ages)
+    apply_ages(nearby, ages)
+    apply_ages(online, ages)
+    notice = OUTSIDE_SF_NOTICE.format(zip=place or zip_code) if outside else (
         None if in_zip else
         "We couldn't confirm a drive in %s yet, but these nearby San Francisco programs and online options may help." % zip_code
     )
     return SearchResponse(
         zip_code=zip_code, outside_sf=outside, notice=notice, mode="live", kids_ages=ages,
         zip_center=None if outside else zip_center(zip_code),
-        in_zip=in_zip, nearby_sf=nearby[:8], online=online[:8], disclaimer=LIVE_DISCLAIMER,
+        search_point=list(point) if (point and not outside) else None,
+        in_zip=in_zip, nearby_sf=nearby, online=online[:8], disclaimer=LIVE_DISCLAIMER,
     )
 
 
-async def search(zip_code: str, kids_ages: Optional[str] = None) -> SearchResponse:
+async def search(
+    zip_code: str,
+    kids_ages: Optional[str] = None,
+    place: Optional[str] = None,
+    point: Optional[List[float]] = None,
+) -> SearchResponse:
+    """Search by an already-resolved ZIP (see resolve_location). place/point describe a typed address, if any."""
     z = normalize_zip(zip_code)
     if not z:
         raise ValueError("Please enter a 5-digit ZIP code.")
     ages = parse_ages(kids_ages)
     if is_mock_mode():
-        return _mock_search(z, ages)
-    return await _live_search(z, ages)
+        return _mock_search(z, ages, place, point)
+    return await _live_search(z, ages, place, point)

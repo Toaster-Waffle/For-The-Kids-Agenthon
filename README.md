@@ -126,3 +126,9 @@ Local data lives in `data/toy_drives.db` (SQLite, gitignored, auto-created).
 - `.env`, `.env.*` (except `.env.example`), `data/`, `*.db` and `.venv/` are gitignored.
 - The key is read from the environment only and used only server-side; the frontend never sees it.
 - All UI text from the API is rendered with `textContent`; links must be `http(s)`.
+
+## For the Kids: address search, age fit, festive UI (uiFix2)
+
+- **Address or ZIP search.** The search box takes a 5-digit ZIP, an SF neighborhood (e.g. "Mission District", "Castro", "Noe Valley") or a street address (e.g. "362 Capp St"). `POST /api/search` still accepts `{"zip_code": "94110"}`; it also accepts `{"address": "..."}` or `{"query": "..."}`. `GET /api/search` takes `zip_code`, `address` or `query`. Street addresses are looked up with keyless OpenStreetMap Nominatim (2.5 s timeout, `User-Agent: ForTheKidsSF/1.0`); if that fails the API returns a friendly 422 asking for a ZIP or SF address. Outside-SF places (Daly City, Oakland, Treasure Island, ...) get the warm outside-SF fallback. The response adds `searched_address` and `search_point`.
+- **Kids' age fit.** Every card has `age_min`, `age_max`, `age_focus` and `age_match`. `kids_ages` understands numbers ("3, 14"), ranges ("5-8") and words ("toddler", "baby", "teen"). Drives that cover an entered age are flagged and listed first (distance order is kept within each group). The UI also has quick-tap 0-4 / 5-11 / 12-17 buttons.
+- **Roomier map popups** (270-340 px, wrapped text, nothing truncated) and a festive "For the Kids" header.

@@ -1,4 +1,4 @@
-/* Recipient flow: ZIP + optional ages -> /api/search -> Zillow-style split view
+/* Recipient flow: SF address / neighborhood / ZIP + optional ages -> /api/search -> Zillow-style split view
    (Leaflet map + scrollable cards) for in_zip + nearby_sf, with online programs below. */
 (function () {
   'use strict';
@@ -6,6 +6,7 @@
   if (!form) return;
   var zipInput = document.getElementById('zip-input');
   var agesInput = document.getElementById('ages-input');
+  var agePicks = document.querySelectorAll('.age-pick');
   var btn = document.getElementById('search-btn');
   var loading = document.getElementById('search-loading');
   var errBox = document.getElementById('search-error');
@@ -23,6 +24,8 @@
   var resetBtn = document.getElementById('map-reset');
   var toggleBtns = document.querySelectorAll('[data-view-toggle]');
 
+  // Roomy popups: wide enough that program names, addresses, dates and eligibility wrap instead of clipping.
+  var POPUP_OPTS = { minWidth: 270, maxWidth: 340, autoPanPadding: [24, 24], autoPanPaddingTopLeft: [24, 64], closeButton: true, className: 'roomy-popup' };
   var SF_CENTER = [37.76, -122.44];
   var SF_ZOOM = 12;
   var SF_BOUNDS = [[37.66, -122.58], [37.86, -122.30]];
@@ -34,6 +37,7 @@
 
   var ZIP_GEOJSON_URL = '/static/sf_zips.geojson';
   var ZIP_STYLE = { fillColor: '#22c55e', fillOpacity: 0.16, color: '#15803d', weight: 2, opacity: 0.65, dashArray: '4 4', interactive: false };
+  var homeMarker = null;
   var map = null, markerLayer = null, zipLayer = null, zipPromise = null, renderToken = 0;
   var items = [];        // [{c, tier, marker, cardEl}]
   var activeIdx = -1;
@@ -49,6 +53,42 @@
   function show(n, on) { n.classList.toggle('hidden', !on); }
   function isDesktop() { return window.matchMedia('(min-width: 1024px)').matches; }
   function hasCoords(c) { return typeof c.lat === 'number' && typeof c.lng === 'number'; }
+
+  /* ---------------- age fit ---------------- */
+  function ageEmoji(c) {
+    var lo = c.age_min, hi = c.age_max;
+    if (hi - lo >= 15) return '\uD83C\uDF81';   // gift: all ages
+    if (hi <= 5) return '\uD83E\uDDF8';          // teddy bear: little ones
+    if (lo >= 12) return '\uD83C\uDFAE';         // game controller: tweens & teens
+    return '\uD83C\uDF92';                       // backpack: school-age kids
+  }
+  function ageText(c) {
+    if (typeof c.age_min !== 'number' || typeof c.age_max !== 'number') return null;
+    return c.age_focus || ('Ages ' + c.age_min + '\u2013' + c.age_max);
+  }
+  // Pills shown on cards and in map popups: "age fit" + (when the family entered ages) a warm "matches" highlight.
+  function agePills(c) {
+    var t = ageText(c);
+    if (!t) return null;
+    var row = el('div', 'age-row');
+    var pill = el('span', 'age-pill', ageEmoji(c) + ' ' + t);
+    pill.setAttribute('title', 'Who this program suits best');
+    row.appendChild(pill);
+    if (c.age_match && enteredAges.length) row.appendChild(el('span', 'age-match', '\u2728 Matches your kids\u2019 ages'));
+    return row;
+  }
+  var enteredAges = [];
+  // [0,1,2,3,4,13] -> "0\u20134, 13"
+  function agesLabel(ages) {
+    var out = [], i = 0;
+    while (i < ages.length) {
+      var j = i;
+      while (j + 1 < ages.length && ages[j + 1] === ages[j] + 1) j++;
+      out.push(j - i >= 2 ? ages[i] + '\u2013' + ages[j] : ages.slice(i, j + 1).join(', '));
+      i = j + 1;
+    }
+    return out.join(', ');
+  }
 
   /* ---------------- cards ---------------- */
   function field(dl, label, value) {
@@ -74,6 +114,8 @@
     }
     art.appendChild(el('h3', null, c.program_name));
     art.appendChild(el('p', 'org', c.organization));
+    var pills = agePills(c);
+    if (pills) art.appendChild(pills);
     var dl = el('dl');
     var where = c.address || (c.zip_code ? 'ZIP ' + c.zip_code : null);
     field(dl, 'Address', where || (c.distance_note && /online|mail|phone/i.test(c.distance_note) ? 'Online / by mail' : null));
@@ -277,6 +319,17 @@
     return null;
   }
 
+  // A small "you're here" house for a geocoded street address.
+  function drawHome(data) {
+    if (homeMarker && map) map.removeLayer(homeMarker);
+    homeMarker = null;
+    if (!map || data.outside_sf || !Array.isArray(data.search_point) || data.search_point.length !== 2) return;
+    homeMarker = L.marker(data.search_point, {
+      icon: L.divIcon({ className: 'pin-wrap', html: '<div class="home-pin" title="Your address"><span>\uD83C\uDFE0</span></div>', iconSize: [30, 30], iconAnchor: [15, 15] }),
+      keyboard: false, interactive: false, zIndexOffset: -500
+    }).addTo(map);
+  }
+
   /* ---- numbered "wrapped present" pins ---- */
   // Design: bow + ribbon band live on the LID only; the number sits alone on the plain box body underneath,
   // so the ribbon never crosses (or busies) the digits. Colours: crimson = in your ZIP, pine green = nearby.
@@ -311,11 +364,12 @@
     box.appendChild(head);
     box.appendChild(el('h4', null, c.program_name));
     box.appendChild(el('p', 'pp-org', c.organization + (c.zip_code ? ' \u00B7 ' + c.zip_code : '')));
+    var pills = agePills(c);
+    if (pills) box.appendChild(pills);
+    // Full text everywhere: the popup wraps instead of truncating.
+    if (c.address) box.appendChild(el('p', 'pp-line', '\uD83D\uDCCD ' + c.address));
     if (c.dates_or_deadline) box.appendChild(el('p', 'pp-line', '\uD83D\uDDD3 ' + c.dates_or_deadline));
-    if (c.eligibility) {
-      var e = c.eligibility.length > 110 ? c.eligibility.slice(0, 107) + '\u2026' : c.eligibility;
-      box.appendChild(el('p', 'pp-line', '\uD83D\uDC9B ' + e));
-    }
+    if (c.eligibility) box.appendChild(el('p', 'pp-line', '\uD83D\uDC9B ' + c.eligibility));
     var row = el('div', 'pp-actions');
     var link = safeUrl(c.direct_link);
     if (link) {
@@ -338,7 +392,7 @@
     items.forEach(function (it, idx) {
       if (!hasCoords(it.c)) return;
       var m = L.marker([it.c.lat, it.c.lng], { icon: pinIcon(it, false), keyboard: true, title: it.c.program_name, riseOnHover: true });
-      m.bindPopup(function () { return popupContent(it, idx); }, { maxWidth: 270, minWidth: 220, autoPanPadding: [30, 30], closeButton: true });
+      m.bindPopup(function () { return popupContent(it, idx); }, POPUP_OPTS);
       m.on('click', function () {
         it.pinned = true;
         setActive(idx, 'pin');
@@ -353,6 +407,7 @@
   function fitPins(zipCenter, zipBounds) {
     if (!map) return;
     var pts = items.filter(function (it) { return it.marker; }).map(function (it) { return [it.c.lat, it.c.lng]; });
+    if (homeMarker) pts.push(homeMarker.getLatLng());
     if (zipBounds && zipBounds.isValid()) {
       // keep the highlighted ZIP area in view together with the pins
       var b = L.latLngBounds(pts); b.extend(zipBounds);
@@ -399,8 +454,12 @@
     setActive(idx, 'card');
     var go = function () {
       map.invalidateSize();
+      // Open the popup once the fly-to has settled so Leaflet's auto-pan frames the whole (roomy) bubble.
+      var opened = false;
+      var openIt = function () { if (opened) return; opened = true; if (activeIdx === idx) it.marker.openPopup(); };
+      map.once('moveend', openIt);
       map.flyTo([it.c.lat, it.c.lng], Math.max(map.getZoom(), 14), { duration: 0.7 });
-      it.marker.openPopup();
+      setTimeout(openIt, 1100);
     };
     if (!isDesktop()) setTimeout(go, 60); else go();
     if (fromCard && !isDesktop()) mapPane.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -457,8 +516,16 @@
 
     var pinCount = items.filter(function (it) { return hasCoords(it.c); }).length;
     summary.textContent = '';
-    summary.appendChild(el('h2', 'text-lg font-bold text-rose-800',
-      data.outside_sf ? 'San Francisco programs near you' : 'Toy drives for ' + data.zip_code));
+    enteredAges = data.kids_ages || [];
+    var heading = data.outside_sf ? 'San Francisco programs near you'
+      : data.searched_address ? 'Toy drives near ' + data.searched_address + ' (' + data.zip_code + ')'
+      : 'Toy drives for ' + data.zip_code;
+    summary.appendChild(el('h2', 'text-lg font-bold text-rose-800', '\uD83C\uDF84 ' + heading));
+    if (enteredAges.length) {
+      var matches = items.filter(function (it) { return it.c.age_match; }).length;
+      summary.appendChild(el('p', 'text-sm text-amber-800 font-semibold',
+        '\u2728 ' + matches + ' of ' + items.length + ' drives fit ages ' + agesLabel(enteredAges) + ' \u2014 shown first'));
+    }
     summary.appendChild(el('p', 'text-sm text-stone-600',
       (data.outside_sf ? '' : inZip.length + ' in your ZIP \u00B7 ') + nearby.length + ' nearby in SF \u00B7 ' + online.length + ' online / mail-in' +
       (pinCount ? ' \u00B7 ' + pinCount + ' on the map' : '')));
@@ -499,6 +566,7 @@
       map.closePopup();
       clearZipArea();
       buildMarkers();
+      drawHome(data);
       var token = ++renderToken;
       var finish = function (fc) {
         if (token !== renderToken) return; // a newer search replaced this one
@@ -517,22 +585,47 @@
   function errorText(status, body) {
     var d = body && body.detail;
     if (d && typeof d === 'object' && !Array.isArray(d) && d.message) return d.message;
-    if (Array.isArray(d) && d.length) return 'Please enter a valid 5-digit San Francisco ZIP code (like 94110).';
+    if (Array.isArray(d) && d.length) return 'Please enter a San Francisco address, neighborhood or 5-digit ZIP code (like 94110).';
     if (typeof d === 'string') return d;
     return 'Something went wrong (error ' + status + '). Please try again, or use \u201CNeed Human Help?\u201D.';
   }
 
+  /* ---- quick-tap age buttons: 0-4 / 5-11 / 12-17 toggle into the (still typeable) ages box ---- */
+  function ageTokens() {
+    return agesInput.value.split(/[,;]+/).map(function (t) { return t.trim(); }).filter(Boolean);
+  }
+  function syncPicks() {
+    var toks = ageTokens().map(function (t) { return t.replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ''); });
+    agePicks.forEach(function (ch) {
+      var on = toks.indexOf(ch.getAttribute('data-ages')) !== -1;
+      ch.classList.toggle('on', on);
+      ch.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  agePicks.forEach(function (ch) {
+    ch.addEventListener('click', function () {
+      var v = ch.getAttribute('data-ages');
+      var toks = ageTokens();
+      var i = toks.findIndex(function (t) { return t.replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, '') === v; });
+      if (i === -1) toks.push(v); else toks.splice(i, 1);
+      agesInput.value = toks.join(', ');
+      syncPicks();
+    });
+  });
+  agesInput.addEventListener('input', syncPicks);
+
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
-    var zip = zipInput.value.trim();
+    var where = zipInput.value.trim();
     show(errBox, false);
-    if (!/^\d{5}(-\d{4})?$/.test(zip)) {
-      errBox.textContent = 'Please enter a 5-digit ZIP code, like 94110.';
+    if (!where) {
+      errBox.textContent = 'Please enter your San Francisco address, neighborhood or 5-digit ZIP code (like 94110).';
       show(errBox, true); zipInput.focus(); return;
     }
     btn.disabled = true; btn.classList.add('opacity-60');
     show(loading, true); show(shell, false);
-    var payload = { zip_code: zip };
+    // A bare ZIP keeps the original {zip_code} request; anything else is sent as free text for the server to resolve.
+    var payload = /^\d{5}(-\d{4})?$/.test(where) ? { zip_code: where.slice(0, 5) } : { query: where };
     if (agesInput.value.trim()) payload.kids_ages = agesInput.value.trim();
     fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); })

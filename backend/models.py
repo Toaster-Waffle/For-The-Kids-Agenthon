@@ -40,23 +40,82 @@ def is_sf_proper_zip(value: Optional[str]) -> bool:
     return z is not None and z in SF_PROPER_ZIPS
 
 
+_AGE_WORDS = [
+    # (regex, ages it stands for)
+    (r"\b(?:newborns?|infants?|babies|baby)\b", [0, 1]),
+    (r"\btoddlers?\b", [1, 2, 3]),
+    (r"\bpre-?school(?:ers?)?\b|\bpre-?k\b", [3, 4, 5]),
+    (r"\bkindergart(?:en|ner)s?\b", [5]),
+    (r"\b(?:elementary|grade[- ]?schoolers?)\b", [6, 7, 8, 9, 10, 11]),
+    (r"\btweens?\b", [10, 11, 12]),
+    (r"\b(?:teens?|teenagers?|high[- ]?schoolers?)\b", [13, 14, 15, 16, 17]),
+]
+
+
 def parse_ages(value) -> List[int]:
-    """Parse '3, 7 and 12' / [3, 7] into a sorted list of ages 0-18."""
+    """Parse kids' ages into a sorted list of unique ages 0-18.
+
+    Understands numbers ('3, 7 and 12'), ranges ('5-8', '5 to 8') and words
+    ('baby', 'toddler', 'preschool', 'tween', 'teen'). Lists are accepted too.
+    """
     if value is None:
         return []
     if isinstance(value, (list, tuple)):
-        raw = [str(v) for v in value]
+        text = ", ".join(str(v) for v in value)
     else:
-        raw = re.findall(r"\d{1,2}", str(value))
-    ages = []
-    for r in raw:
-        try:
-            n = int(r)
-        except ValueError:
-            continue
-        if 0 <= n <= 18 and n not in ages:
-            ages.append(n)
-    return sorted(ages)
+        text = str(value)
+    text = text.lower()
+    found: List[int] = []
+
+    def add(n: int) -> None:
+        if 0 <= n <= 18 and n not in found:
+            found.append(n)
+
+    def take_range(m) -> str:
+        a, b = int(m.group(1)), int(m.group(2))
+        if a > b:
+            a, b = b, a
+        if b - a <= 18:
+            for n in range(a, b + 1):
+                add(n)
+        return " "
+
+    text = re.sub(r"(?<![0-9])([0-9]{1,2})\s*(?:-|\u2013|\u2014|to)\s*([0-9]{1,2})(?![0-9])", take_range, text, flags=re.ASCII)
+    for pat, ages in _AGE_WORDS:
+        if re.search(pat, text):
+            for n in ages:
+                add(n)
+            text = re.sub(pat, " ", text)
+    for tok in re.findall(r"[0-9]{1,2}", text, flags=re.ASCII):
+        add(int(tok))
+    return sorted(found)
+
+
+def age_focus_label(age_min: Optional[int], age_max: Optional[int]) -> Optional[str]:
+    """Friendly 'who is this best for' label for an age range."""
+    if age_min is None or age_max is None:
+        return None
+    rng = "%d\u2013%d" % (age_min, age_max)
+    if age_max - age_min >= 16:
+        return "All ages welcome (%s)" % rng
+    if age_max <= 5:
+        return "Great for babies & toddlers (%s)" % rng
+    if age_min >= 12:
+        return "Great for tweens & teens (%s)" % rng
+    if age_min <= 1 and age_max <= 9:
+        return "Great for younger kids (%s)" % rng
+    if age_min >= 5 and age_max <= 12:
+        return "Great for elementary kids (%s)" % rng
+    if age_min >= 8:
+        return "Great for older kids (%s)" % rng
+    return "Great for kids (%s)" % rng
+
+
+def ages_match(age_min: Optional[int], age_max: Optional[int], ages: List[int]) -> bool:
+    """True when [age_min, age_max] covers at least one of the entered ages."""
+    if age_min is None or age_max is None or not ages:
+        return False
+    return any(age_min <= a <= age_max for a in ages)
 
 
 def safe_http_url(value: Optional[str]) -> Optional[str]:
@@ -96,6 +155,29 @@ class ToyDriveCard(BaseModel):
     # Map coordinates; None for online / mail-in programs and for anything outside mainland SF proper.
     lat: Optional[float] = None
     lng: Optional[float] = None
+    # Who the drive suits best (ages in years). age_match is True when it covers an age the family entered.
+    age_min: Optional[int] = None
+    age_max: Optional[int] = None
+    age_focus: Optional[str] = None
+    age_match: bool = False
+
+    @field_validator("age_min", "age_max", mode="before")
+    @classmethod
+    def _age_num(cls, v):
+        if v in (None, "") or isinstance(v, bool):
+            return None
+        try:
+            n = int(float(v))
+        except (TypeError, ValueError):
+            return None
+        return n if 0 <= n <= 18 else None
+
+    @field_validator("age_focus", mode="before")
+    @classmethod
+    def _age_text(cls, v):
+        if v in (None, "") or not isinstance(v, str):
+            return None
+        return v.strip()[:80] or None
 
     @field_validator("direct_link", mode="before")
     @classmethod
@@ -114,6 +196,14 @@ class ToyDriveCard(BaseModel):
         return f if math.isfinite(f) else None
 
     @model_validator(mode="after")
+    def _ages_consistent(self):
+        if self.age_min is None or self.age_max is None:
+            self.age_min = self.age_max = None
+        elif self.age_min > self.age_max:
+            self.age_min, self.age_max = self.age_max, self.age_min
+        return self
+
+    @model_validator(mode="after")
     def _coords_in_sf(self):
         # Both or neither, and only inside the mainland-SF bounding box (excludes Treasure Island, Daly City, bridges).
         if self.lat is None or self.lng is None or not (
@@ -124,17 +214,36 @@ class ToyDriveCard(BaseModel):
         return self
 
 
+LOCATION_HELP = "Please enter a 5-digit San Francisco ZIP code, a neighborhood (like Mission District), or an SF street address (like 362 Capp St)."
+
+
 class SearchRequest(BaseModel):
-    zip_code: str
+    """Search by ZIP (zip_code) OR free text (address / query): a street address, neighborhood or ZIP."""
+
+    zip_code: Optional[str] = None
+    address: Optional[str] = Field(default=None, max_length=200)
+    query: Optional[str] = Field(default=None, max_length=200)
     kids_ages: Optional[str] = Field(default=None, max_length=100)
 
     @field_validator("zip_code", mode="before")
     @classmethod
     def _zip_ok(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
         z = normalize_zip(v)
         if not z:
             raise ValueError("Please enter a 5-digit ZIP code.")
         return z
+
+    @field_validator("address", "query", mode="before")
+    @classmethod
+    def _text_ok(cls, v):
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError("Expected text.")
+        v = re.sub(r"\s+", " ", v).strip()
+        return v or None
 
     @field_validator("kids_ages", mode="before")
     @classmethod
@@ -143,11 +252,24 @@ class SearchRequest(BaseModel):
             return ", ".join(str(x) for x in v)
         return v
 
+    @model_validator(mode="after")
+    def _need_a_location(self):
+        if not (self.zip_code or self.address or self.query):
+            raise ValueError(LOCATION_HELP)
+        return self
+
+    @property
+    def location_text(self) -> str:
+        """The text the family typed (address/query win over a bare ZIP for display purposes)."""
+        return self.address or self.query or self.zip_code or ""
+
 
 class SearchResponse(BaseModel):
     zip_code: str
     outside_sf: bool = False
     zip_center: Optional[List[float]] = None  # [lat, lng] of the searched SF ZIP, for the map
+    searched_address: Optional[str] = None  # what the family typed when it wasn't a bare ZIP (e.g. "362 Capp St")
+    search_point: Optional[List[float]] = None  # [lat, lng] of a geocoded street address (None for ZIP/neighborhood)
     notice: Optional[str] = None
     mode: str = "live"  # "mock" | "live"
     kids_ages: List[int] = Field(default_factory=list)
@@ -251,3 +373,139 @@ class ListingFlagCreate(BaseModel):
         if v in (None, ""):
             return None
         return normalize_zip(v)  # lenient: a bad ZIP on a flag shouldn't block it
+
+
+# ---------------------------------------------------------------------------
+# Location input: ZIP, neighborhood, or street address
+# ---------------------------------------------------------------------------
+class LocationError(ValueError):
+    """The text isn't a ZIP, a known place, or something that looks like an SF street address."""
+
+
+class ResolvedLocation(BaseModel):
+    zip_code: Optional[str] = None      # None only while a street address still needs geocoding
+    label: Optional[str] = None         # short friendly label shown in the UI ("362 Capp St", "Mission District")
+    outside_sf: bool = False
+    street_address: bool = False        # looks like "<number> <street> <suffix>" -> worth geocoding
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
+# Neighborhood / landmark keyword -> (display name, mainland SF ZIP). Longest keyword wins ("mission bay" beats "mission").
+SF_NEIGHBORHOODS = {
+    "mission district": ("Mission District", "94110"), "the mission": ("Mission District", "94110"),
+    "mission bay": ("Mission Bay", "94158"), "mission": ("Mission District", "94110"),
+    "castro": ("Castro", "94114"), "noe valley": ("Noe Valley", "94114"),
+    "outer sunset": ("Outer Sunset", "94122"), "sunset": ("Sunset", "94122"),
+    "outer richmond": ("Outer Richmond", "94121"), "richmond": ("Richmond", "94118"),
+    "chinatown": ("Chinatown", "94108"), "tenderloin": ("Tenderloin", "94102"),
+    "civic center": ("Civic Center", "94102"), "hayes valley": ("Hayes Valley", "94102"),
+    "soma": ("SoMa", "94103"), "south of market": ("SoMa", "94103"),
+    "bayview": ("Bayview", "94124"), "hunters point": ("Hunters Point", "94124"),
+    "excelsior": ("Excelsior", "94112"), "ocean view": ("Ocean View", "94112"),
+    "marina": ("Marina", "94123"), "north beach": ("North Beach", "94133"),
+    "fishermans wharf": ("Fisherman's Wharf", "94133"), "telegraph hill": ("Telegraph Hill", "94133"),
+    "haight": ("Haight-Ashbury", "94117"), "haight ashbury": ("Haight-Ashbury", "94117"),
+    "potrero hill": ("Potrero Hill", "94107"), "dogpatch": ("Dogpatch", "94107"),
+    "visitacion valley": ("Visitacion Valley", "94134"), "portola": ("Portola", "94134"),
+    "bernal heights": ("Bernal Heights", "94110"), "glen park": ("Glen Park", "94131"),
+    "nob hill": ("Nob Hill", "94109"), "russian hill": ("Russian Hill", "94109"),
+    "pacific heights": ("Pacific Heights", "94115"), "western addition": ("Western Addition", "94115"),
+    "fillmore": ("Fillmore", "94115"), "japantown": ("Japantown", "94115"),
+    "presidio": ("Presidio", "94129"), "west portal": ("West Portal", "94127"),
+    "parkside": ("Parkside", "94116"), "lakeshore": ("Lakeshore", "94132"),
+    "financial district": ("Financial District", "94111"), "embarcadero": ("Embarcadero", "94111"),
+    "union square": ("Union Square", "94108"),
+}
+
+# Places that are NOT in mainland SF proper -> (display name, a representative outside ZIP).
+# "san francisco" alone never matches; "south san francisco" is checked first.
+_OUTSIDE_PLACES = [
+    (r"\bsouth\s+san\s+francisco\b|\bssf\b", "South San Francisco", "94080"),
+    (r"\bdaly\s+city\b", "Daly City", "94014"),
+    (r"\bbrisbane\b(?!\s+(?:st|street|ave|avenue)\b)", "Brisbane", "94005"),
+    (r"\btreasure\s+island\b", "Treasure Island", "94130"),
+    (r"\byerba\s+buena\s+island\b", "Yerba Buena Island", "94130"),
+    (r"\boakland\b", "Oakland", "94607"),
+    (r"\bberkeley\b", "Berkeley", "94704"),
+    (r"\bcastro\s+valley\b", "Castro Valley", "94546"),
+    (r"\bsausalito\b", "Sausalito", "94965"),
+    (r"\bsan\s+mateo\b", "San Mateo", "94401"),
+    (r"\bpacifica\b", "Pacifica", "94044"),
+    (r"\bmarin\b(?!\s+(?:st|street|blvd|boulevard|ave|avenue)\b)", "Marin", "94901"),
+]
+
+_STREET_SUFFIX = (
+    r"st|street|ave|avenue|blvd|boulevard|way|rd|road|dr|drive|ln|lane|ct|court|pl|place|ter|terr|terrace|"
+    r"hwy|highway|sq|square|aly|alley|plz|plaza|row|walk|loop|cir|circle|pkwy|parkway|path|stairway"
+)
+_STREET_RE = re.compile(r"^\s*[0-9]{1,5}[a-z]?\s+(?:[^\s,]+\s+){0,4}?(?:" + _STREET_SUFFIX + r")\b\.?", re.I | re.ASCII)
+_ZIP_IN_TEXT_RE = re.compile(r"(?<![0-9])([0-9]{5})(?:-[0-9]{4})?(?![0-9])", re.ASCII)
+
+
+def _norm_words(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower().replace("'", "")).split())
+
+
+_NEIGHBORHOOD_KEYS = sorted(SF_NEIGHBORHOODS, key=len, reverse=True)
+
+
+def clean_address_label(text: str) -> str:
+    """'362 Capp St, San Francisco, CA 94110' -> '362 Capp St'."""
+    t = re.sub(r"(?<=.)(?<![0-9])[0-9]{5}(?:-[0-9]{4})?(?![0-9])", " ", text, flags=re.ASCII)
+    t = re.sub(r",?\s*\b(?:san\s+francisco|sf)\b\.?", " ", t, flags=re.I)
+    t = re.sub(r",?\s*\b(?:ca|calif|california)\b\.?", " ", t, flags=re.I)
+    t = re.sub(r",?\s*\b(?:usa|us|united states)\b\.?", " ", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip(" ,.-")
+    return t[:100]
+
+
+def find_neighborhood(text: str):
+    """(display, zip) when the text names a known SF neighborhood/landmark, else None."""
+    words = " " + _norm_words(text) + " "
+    for key in _NEIGHBORHOOD_KEYS:
+        if " " + key + " " in words:
+            return SF_NEIGHBORHOODS[key]
+    return None
+
+
+def find_outside_place(text: str):
+    for pat, name, zip_code in _OUTSIDE_PLACES:
+        if re.search(pat, text, re.I):
+            return name, zip_code
+    return None
+
+
+def looks_like_street_address(text: str) -> bool:
+    return bool(_STREET_RE.match(text or ""))
+
+
+def resolve_location_input(text: Optional[str]) -> ResolvedLocation:
+    """Turn what a family typed into an SF ZIP (no network). Raises LocationError if it can't.
+
+    Order: (1) a 5-digit ZIP inside the text; (2) a known outside-SF city -> graceful outside-SF result;
+    (3) a known SF neighborhood/landmark; (4) a street address, which the caller geocodes (zip_code stays None).
+    A street address that also names a neighborhood resolves to that neighborhood's ZIP, and may be refined by geocoding.
+    """
+    raw = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not raw or len(raw) > 200:
+        raise LocationError(LOCATION_HELP)
+    street = looks_like_street_address(raw)
+    only_zip = normalize_zip(raw)
+    if only_zip:
+        return ResolvedLocation(zip_code=only_zip, outside_sf=only_zip not in SF_PROPER_ZIPS)
+    m = _ZIP_IN_TEXT_RE.search(raw)
+    if m and not (m.start() == 0 and street):  # "12345 Foo St" is a street number, not a ZIP
+        z = m.group(1)
+        label = clean_address_label(raw) or None
+        return ResolvedLocation(zip_code=z, label=label, outside_sf=z not in SF_PROPER_ZIPS, street_address=street)
+    outside = find_outside_place(raw)
+    if outside:
+        return ResolvedLocation(zip_code=outside[1], label=outside[0], outside_sf=True)
+    hood = find_neighborhood(raw)
+    if hood:
+        label = hood[0] if not street else (clean_address_label(raw) or hood[0])
+        return ResolvedLocation(zip_code=hood[1], label=label, street_address=street)
+    if street:
+        return ResolvedLocation(zip_code=None, label=clean_address_label(raw) or raw[:100], street_address=True)
+    raise LocationError(LOCATION_HELP)
