@@ -1,5 +1,16 @@
+# Secrets (managed by 1Password Environments, never committed)
 .env
-.venv/
+.env.*
+!.env.example
+
+# Local data
+data/
+*.db
+
+# Python
 __pycache__/
 *.pyc
+.venv/
+.pytest_cache/
+
 .DS_Store
