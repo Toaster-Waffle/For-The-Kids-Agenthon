@@ -98,12 +98,14 @@
       vm.addEventListener('click', function (e) { e.stopPropagation(); focusItem(idx, true); });
       actions.appendChild(vm);
     }
+    // One generic "Socials" button whose cute dropdown lists every valid social link.
+    var socials = [];
     (c.social_links || []).forEach(function (s) {
-      var u = safeUrl(s.url); if (!u) return;
-      var chip = el('a', 'chip', s.platform);
-      chip.href = u; chip.target = '_blank'; chip.rel = 'noopener noreferrer';
-      actions.appendChild(chip);
+      var u = safeUrl(s && s.url); if (!u) return;
+      if (socials.some(function (x) { return x.url === u; })) return;
+      socials.push({ platform: (s.platform && String(s.platform).trim()) || 'Website', url: u });
     });
+    if (socials.length) actions.appendChild(socialsMenu(socials, c.program_name));
     var flag = el('button', 'btn-ghost', '\u2691 Flag listing');
     flag.type = 'button';
     flag.title = 'Report an unverified or out-of-date listing';
@@ -124,6 +126,105 @@
     }
     return art;
   }
+
+
+  /* ---------------- Socials dropdown ---------------- */
+  var openSocials = null; // { wrap, btn, menu }
+  var PLATFORM_GLYPH = {
+    instagram: 'IG', facebook: 'f', x: '\u{1D54F}', tiktok: '\u266A',
+    youtube: '\u25B6', linkedin: 'in', threads: '@', bluesky: '\u2601', pinterest: 'P', nextdoor: 'N', linktree: '\u{1F333}'
+  };
+  function platformKey(name, url) {
+    var s = (name + ' ' + url).toLowerCase();
+    if (/instagram/.test(s)) return 'instagram';
+    if (/facebook|fb\.com/.test(s)) return 'facebook';
+    if (/tiktok/.test(s)) return 'tiktok';
+    if (/youtube|youtu\.be/.test(s)) return 'youtube';
+    if (/linkedin/.test(s)) return 'linkedin';
+    if (/threads/.test(s)) return 'threads';
+    if (/bluesky|bsky/.test(s)) return 'bluesky';
+    if (/pinterest/.test(s)) return 'pinterest';
+    if (/nextdoor/.test(s)) return 'nextdoor';
+    if (/linktree/.test(s)) return 'linktree';
+    if (/twitter|(^|[\s\/.])x\.com|\bx\b/.test(s)) return 'x';
+    return 'other';
+  }
+  function closeSocials(refocus) {
+    if (!openSocials) return;
+    var s = openSocials; openSocials = null;
+    s.wrap.classList.remove('open');
+    s.btn.setAttribute('aria-expanded', 'false');
+    s.menu.hidden = true;
+    if (refocus) s.btn.focus();
+  }
+  function placeSocials(btn, menu) {
+    // position: fixed, so the scrollable list pane / cards can never clip the menu
+    var r = btn.getBoundingClientRect();
+    var mw = menu.offsetWidth, mh = menu.offsetHeight;
+    var left = Math.min(Math.max(8, r.left), window.innerWidth - mw - 8);
+    var top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 8 && r.top - mh - 6 > 8) top = r.top - mh - 6;
+    menu.style.left = left + 'px';
+    menu.style.top = Math.max(8, top) + 'px';
+  }
+  function socialsMenu(socials, programName) {
+    var wrap = el('div', 'socials');
+    var btn = el('button', 'socials-btn');
+    btn.type = 'button';
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-label', 'Socials for ' + programName);
+    btn.appendChild(el('span', 'socials-ico', '\u2665'));
+    btn.appendChild(el('span', null, 'Socials'));
+    btn.appendChild(el('span', 'socials-count', String(socials.length)));
+    var chev = el('span', 'socials-chev', '\u25BE'); chev.setAttribute('aria-hidden', 'true');
+    btn.appendChild(chev);
+
+    var menu = el('div', 'socials-menu');
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    menu.appendChild(el('div', 'socials-title', '\u2728 Find them on'));
+    socials.forEach(function (s) {
+      var key = platformKey(s.platform, s.url);
+      var a = el('a', 'socials-item');
+      a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.setAttribute('role', 'menuitem');
+      var badge = el('span', 'social-badge p-' + key, key === 'other' ? '\u{1F310}' : PLATFORM_GLYPH[key]);
+      badge.setAttribute('aria-hidden', 'true');
+      a.appendChild(badge);
+      var nm = s.platform.charAt(0).toUpperCase() + s.platform.slice(1);
+      if (key === 'x' && /twitter/i.test(s.platform)) nm = 'X (Twitter)';
+      a.appendChild(el('span', 'social-name', nm));
+      var arr = el('span', 'social-arrow', '\u2197'); arr.setAttribute('aria-hidden', 'true');
+      a.appendChild(arr);
+      a.addEventListener('click', function (e) { e.stopPropagation(); setTimeout(function () { closeSocials(false); }, 0); });
+      menu.appendChild(a);
+    });
+
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var wasOpen = openSocials && openSocials.btn === btn;
+      closeSocials(false);
+      if (wasOpen) return;
+      menu.hidden = false;
+      wrap.classList.add('open');
+      btn.setAttribute('aria-expanded', 'true');
+      placeSocials(btn, menu);
+      openSocials = { wrap: wrap, btn: btn, menu: menu };
+    });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!openSocials || openSocials.btn !== btn) btn.click(); var f = menu.querySelector('a'); if (f) f.focus(); }
+    });
+    wrap.addEventListener('click', function (e) { e.stopPropagation(); });
+    menu.addEventListener('click', function (e) { e.stopPropagation(); });
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    return wrap;
+  }
+  document.addEventListener('click', function () { closeSocials(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && openSocials) closeSocials(true); });
+  window.addEventListener('resize', function () { closeSocials(false); });
+  document.addEventListener('scroll', function () { closeSocials(false); }, true);
 
   /* ---------------- map ---------------- */
   function ensureMap() {
@@ -330,6 +431,7 @@
   /* ---------------- render ---------------- */
   function render(data) {
     items = []; activeIdx = -1;
+    closeSocials(false);
     listEl.textContent = '';
     onlineList.textContent = '';
     banner.textContent = '';

@@ -314,3 +314,22 @@ def test_css_and_html_have_present_box_pin_and_zip_legend():
     for sel in (".pin-num", ".p-bow", ".num-badge", "scale(1.18)", ".dot.zip"):
         assert sel in css, sel
     assert "Searched ZIP area" in (ROOT / "templates" / "index.html").read_text()
+
+# ---------------------------------------------------------------- uiFixes: Socials dropdown
+def test_recipient_socials_dropdown():
+    js = read_static("recipient.js")
+    css = read_static("recipient.css")
+    assert "function socialsMenu(" in js
+    assert "'Socials'" in js
+    assert "'aria-haspopup', 'true'" in js and "'aria-expanded'" in js
+    assert "'Escape'" in js and "document.addEventListener('click'" in js
+    assert "stopPropagation" in js
+    assert "noopener noreferrer" in js
+    for sel in (".socials-btn", ".socials-menu", ".social-badge", "position: fixed"):
+        assert sel in css, sel
+    assert "chip" not in js, "per-platform chips should be replaced by the Socials button"
+
+
+def test_map_legend_clears_zoom_control():
+    css = read_static("recipient.css")
+    assert "left: 52px" in css

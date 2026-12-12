@@ -44,7 +44,7 @@
 #split-view.view-map #list-pane { display: none; }
 
 .map-overlay { position: absolute; z-index: 1000; font-size: .78rem; }
-.map-legend { top: .6rem; left: .6rem; right: 3.6rem; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; background: rgba(255,255,255,.94); border-radius: 1rem; padding: .3rem .75rem; width: fit-content; max-width: calc(100% - 4.2rem); box-shadow: 0 1px 4px rgba(0,0,0,.2); color: #44403c; font-weight: 600; }
+.map-legend { top: .6rem; left: 52px; right: 3.6rem; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; background: rgba(255,255,255,.94); border-radius: 1rem; padding: .3rem .75rem; width: fit-content; box-shadow: 0 1px 4px rgba(0,0,0,.2); color: #44403c; font-weight: 600; }
 .map-legend .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .3rem; vertical-align: -1px; }
 .dot.in { background: #be123c; } .dot.near { background: #0f766e; }
 .dot.zip { background: rgba(34,197,94,.28); border: 1.5px dashed #15803d; border-radius: 3px; width: .8rem; height: .8rem; box-sizing: border-box; }
@@ -102,3 +102,35 @@
   #online-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
   #online-list .drive-card + .drive-card { margin-top: 0; }
 }
+
+/* ---- Socials button + dropdown ---- */
+.socials { display: inline-block; }
+.socials-btn { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid #fbcfe8; background: linear-gradient(135deg, #fff1f2, #fdf2f8); color: #9f1239; border-radius: 999px; padding: .42rem .8rem; font-size: .85rem; font-weight: 700; cursor: pointer; box-shadow: 0 1px 2px rgba(190,18,60,.08); transition: background .15s, box-shadow .15s, transform .15s; }
+.socials-btn:hover { box-shadow: 0 3px 10px rgba(190,18,60,.18); transform: translateY(-1px); }
+.socials-btn:focus-visible { outline: 3px solid #fda4af; outline-offset: 2px; }
+.socials-btn .socials-ico { color: #e11d48; font-size: .8rem; }
+.socials-count { background: #e11d48; color: #fff; border-radius: 999px; font-size: .68rem; min-width: 1.1rem; height: 1.1rem; display: inline-flex; align-items: center; justify-content: center; padding: 0 .25rem; }
+.socials-chev { font-size: .75rem; transition: transform .2s ease; display: inline-block; }
+.socials.open .socials-chev { transform: rotate(180deg); }
+.socials.open .socials-btn { background: #ffe4e6; box-shadow: 0 0 0 3px rgba(225,29,72,.15); }
+.socials-menu[hidden] { display: none; }
+.socials-menu { position: fixed; z-index: 3000; min-width: 190px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid #fce7f3; border-radius: 1rem; padding: .45rem; box-shadow: 0 12px 30px rgba(120,53,15,.14), 0 2px 6px rgba(0,0,0,.06); animation: socials-pop .16s ease-out; transform-origin: top left; }
+@keyframes socials-pop { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .socials-menu { animation: none; } .socials-chev { transition: none; } }
+.socials-title { font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: #a16207; font-weight: 700; padding: .2rem .5rem .35rem; }
+.socials-item { display: flex; align-items: center; gap: .6rem; padding: .45rem .55rem; border-radius: .7rem; color: #292524; text-decoration: none; font-size: .88rem; font-weight: 600; transition: background .12s; }
+.socials-item:hover, .socials-item:focus-visible { background: #fff1f2; color: #9f1239; outline: none; }
+.social-badge { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; border-radius: .55rem; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: .72rem; font-weight: 800; background: #be123c; }
+.social-badge.p-instagram { background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af); }
+.social-badge.p-facebook { background: #1877f2; font-size: .95rem; }
+.social-badge.p-x { background: #111; }
+.social-badge.p-tiktok { background: #111; box-shadow: inset 2px 0 0 #25f4ee, inset -2px 0 0 #fe2c55; }
+.social-badge.p-youtube { background: #ff0000; font-size: .6rem; }
+.social-badge.p-linkedin { background: #0a66c2; }
+.social-badge.p-threads { background: #111; }
+.social-badge.p-bluesky { background: #1185fe; }
+.social-badge.p-pinterest { background: #e60023; }
+.social-badge.p-nextdoor { background: #8ed500; color: #1a3a00; }
+.social-name { flex: 1 1 auto; }
+.social-arrow { color: #a8a29e; font-size: .85rem; }
+.socials-item:hover .social-arrow { color: #be123c; }
