@@ -1,4 +1,4 @@
-/* Donate Toys: 1Password-ready donor account (create account / sign in), quick sign-in (Google / Gmail, X, 1Password), + toy pledges. */
+/* Donate Toys: single credentials card (Sign In / Create Account tabs, 1Password-ready) + stacked 1Password / Google / X buttons + toy pledges. */
 (function () {
   'use strict';
   var root = document.getElementById('donor-account-root');
@@ -63,7 +63,7 @@
     '<circle cx="12" cy="10.4" r="2.1" fill="#fff"/><path d="M10.9 11.2h2.2l.8 5.3h-3.8z" fill="#fff"/></svg>';
   var DEMO_ADDR = '742 Valencia St, San Francisco, CA 94110';
   var PROVIDERS = {
-    google: { label: 'Google / Gmail', button: 'Continue with Google / Gmail', svg: GOOGLE_SVG,
+    google: { label: 'Google / Gmail', button: 'Login/Signup with Google', svg: GOOGLE_SVG,
       btnCls: 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50',
       panelCls: 'border-blue-200 bg-blue-50/40', goCls: 'bg-blue-600 text-white hover:bg-blue-700',
       fields: [
@@ -71,7 +71,7 @@
         { key: 'email', label: 'Gmail address', value: 'alex.rivera@gmail.com', autocomplete: 'email', type: 'email' },
         { key: 'address', label: 'Street address', value: DEMO_ADDR, autocomplete: 'street-address', span: true }
       ] },
-    x: { label: 'X', button: 'Continue with X', svg: X_SVG,
+    x: { label: 'X', button: 'Login/Signup with X', svg: X_SVG,
       btnCls: 'border-black bg-black text-white hover:bg-stone-800',
       panelCls: 'border-stone-300 bg-stone-50', goCls: 'bg-black text-white hover:bg-stone-800',
       fields: [
@@ -80,7 +80,7 @@
         { key: 'email', label: 'Email', value: 'alex.rivera@gmail.com', autocomplete: 'email', type: 'email' },
         { key: 'address', label: 'Street address', value: DEMO_ADDR, autocomplete: 'street-address', span: true }
       ] },
-    '1password': { label: '1Password', button: 'Sign in with 1Password', svg: OP_SVG,
+    '1password': { label: '1Password', button: 'Login/Signup with 1Password', svg: OP_SVG,
       btnCls: 'border-[#0572EC] bg-white text-[#0572EC] hover:bg-blue-50',
       panelCls: 'border-blue-300 bg-blue-50/40', goCls: 'bg-[#0572EC] text-white hover:bg-blue-700',
       submit: 'Continue with 1Password demo session',
@@ -106,20 +106,35 @@
   }
 
   function quickSignIn() {
-    var card = el('section', 'mt-4 ' + CARD); card.id = 'donor-quick-signin';
-    card.setAttribute('aria-labelledby', 'donor-quick-title');
-    var t = el('h2', 'text-lg font-semibold text-rose-800', 'Quick sign-in'); t.id = 'donor-quick-title';
-    card.appendChild(t);
-    card.appendChild(el('p', 'mt-1 text-sm text-stone-600', 'Continue with Google / Gmail, X or 1Password, or use your donor username and password below.'));
-    var row = el('div', 'mt-3 grid gap-3 sm:grid-cols-3');
+    // Stacked branded provider buttons live inside the credentials card (built in renderSignedOut).
+    var wrap = el('div', 'mt-1'); wrap.id = 'donor-quick-signin';
+    var divider = el('div', 'my-5 flex items-center gap-3 text-sm text-stone-400');
+    divider.appendChild(el('span', 'h-px flex-1 bg-stone-200'));
+    divider.appendChild(el('span', null, 'or'));
+    divider.appendChild(el('span', 'h-px flex-1 bg-stone-200'));
+    wrap.appendChild(divider);
+
+    var stack = el('div', 'space-y-3');
     var panel = el('div', 'mt-3 hidden'); panel.id = 'donor-social-panel';
     var buttons = {};
-    ['google', 'x', '1password'].forEach(function (key) {
+    var BRAND = {
+      '1password': 'bg-[#0572EC] hover:bg-[#0460C8]',
+      google: 'bg-[#EA4335] hover:bg-[#D33426]',
+      x: 'bg-black hover:bg-[#1F2937]'
+    };
+    var BADGE_SVG = {
+      '1password': OP_SVG.replace('<circle cx="12" cy="12" r="11" fill="#0572EC"/>', '').replace(/stroke="#fff"/g, 'stroke="#0572EC"').replace(/fill="#fff"/g, 'fill="#0572EC"'),
+      google: GOOGLE_SVG,
+      x: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" class="text-black"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>'
+    };
+    ['1password', 'google', 'x'].forEach(function (key) {
       var cfg = PROVIDERS[key];
-      var b = el('button', 'flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold shadow-sm focus:outline-none focus:ring-4 focus:ring-rose-200 sm:text-base ' + cfg.btnCls);
+      var b = el('button', 'relative flex w-full items-center justify-center gap-3 rounded-lg py-2.5 px-4 text-sm font-bold text-white shadow-sm transition focus:outline-none focus:ring-4 focus:ring-blue-200 ' + BRAND[key]);
       b.type = 'button'; b.id = 'donor-social-' + key; b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', 'donor-social-panel');
-      b.appendChild(icon(cfg.svg, 20));
-      b.appendChild(el('span', null, cfg.button));
+      var badge = el('span', 'absolute left-3 inline-flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-sm sm:left-4');
+      badge.appendChild(icon(BADGE_SVG[key], key === 'x' ? 14 : 16));
+      b.appendChild(badge);
+      b.appendChild(el('span', 'pl-8 sm:pl-6', cfg.button));
       b.addEventListener('click', function () {
         var open = panel.dataset.provider === key && !panel.classList.contains('hidden');
         Object.keys(buttons).forEach(function (k) { buttons[k].setAttribute('aria-expanded', 'false'); });
@@ -129,10 +144,10 @@
         if (key === '1password') onePasswordAssist(panel);
       });
       buttons[key] = b;
-      row.appendChild(b);
+      stack.appendChild(b);
     });
-    card.appendChild(row);
-    card.appendChild(panel);
+    wrap.appendChild(stack);
+    wrap.appendChild(panel);
 
     function renderPanel(key) {
       var cfg = PROVIDERS[key];
@@ -147,16 +162,16 @@
         var hint = el('p', 'mt-2 rounded-lg border border-blue-200 bg-white p-2 text-xs text-stone-700', 'Click the 1Password icon in the username/password field to autofill your saved donor login, or continue below with a 1Password demo session.');
         hint.id = 'donor-1password-hint'; hint.setAttribute('role', 'status');
         box.appendChild(hint);
-        var jump = el('button', 'mt-2 rounded-lg border border-[#0572EC] bg-white px-3 py-1.5 text-xs font-semibold text-[#0572EC] hover:bg-blue-50', 'Go to the Sign in form');
+        var jump = el('button', 'mt-2 rounded-lg border border-[#0572EC] bg-white px-3 py-1.5 text-xs font-semibold text-[#0572EC] hover:bg-blue-50', 'Go to the Sign In form');
         jump.type = 'button';
         jump.addEventListener('click', function () { focusLogin(); });
         box.appendChild(jump);
       }
       box.appendChild(el('p', 'mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900', 'Demo OAuth sign-in (local MVP \u2014 ready for real OAuth keys via 1Password)'));
       box.appendChild(el('p', 'mt-2 text-xs text-stone-600', 'Check or edit the demo details below, then continue. Returning donors with the same email are signed back in.'));
-      var g = el('div', 'mt-3 grid gap-3 sm:grid-cols-2');
+      var g = el('div', 'mt-3 grid gap-3');
       cfg.fields.forEach(function (f) {
-        var w = field({ id: 'social-' + key + '-' + f.key, name: f.key, label: f.label, type: f.type, autocomplete: f.autocomplete, span: f.span, max: f.key === 'address' ? 300 : 200 });
+        var w = field({ id: 'social-' + key + '-' + f.key, name: f.key, label: f.label, type: f.type, autocomplete: f.autocomplete, max: f.key === 'address' ? 300 : 200 });
         var inp = w.querySelector('input'); inp.value = f.value;
         if (f.key === 'address') inp.minLength = 5;
         if (f.key === 'full_name') inp.minLength = 2;
@@ -165,8 +180,8 @@
       box.appendChild(g);
       var st = statusLine(); box.appendChild(st);
       var actions = el('div', 'mt-4 flex flex-wrap gap-2');
-      var go = submitBtn(cfg.submit || cfg.button, 'flex-1 rounded-xl px-4 py-3 font-semibold focus:outline-none focus:ring-4 focus:ring-rose-200 ' + cfg.goCls);
-      var cancel = el('button', 'rounded-xl border border-stone-300 bg-white px-4 py-3 font-semibold text-stone-700 hover:bg-stone-50', 'Cancel'); cancel.type = 'button';
+      var go = submitBtn(cfg.submit || cfg.button, 'flex-1 rounded-xl px-4 py-2.5 font-semibold focus:outline-none focus:ring-4 focus:ring-rose-200 ' + cfg.goCls);
+      var cancel = el('button', 'rounded-xl border border-stone-300 bg-white px-4 py-2.5 font-semibold text-stone-700 hover:bg-stone-50', 'Cancel'); cancel.type = 'button';
       cancel.addEventListener('click', function () { panel.classList.add('hidden'); panel.dataset.provider = ''; panel.textContent = ''; buttons[key].setAttribute('aria-expanded', 'false'); buttons[key].focus(); });
       actions.appendChild(go); actions.appendChild(cancel);
       box.appendChild(actions);
@@ -186,16 +201,14 @@
       });
       if (key !== '1password') { var first = box.querySelector('input'); if (first) first.focus(); }
     }
-
-    var divider = el('div', 'mt-4 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-stone-400');
-    divider.appendChild(el('span', 'h-px flex-1 bg-stone-200'));
-    divider.appendChild(el('span', null, 'or continue with username & password'));
-    divider.appendChild(el('span', 'h-px flex-1 bg-stone-200'));
-    card.appendChild(divider);
-    return card;
+    return wrap;
   }
 
+  var activeAuthTab = 'login';
+  function loginVisible() { var f = document.getElementById('donor-login-form'); return !!(f && !f.hidden); }
+
   function focusLogin() {
+    if (!loginVisible()) return; // only focus the Sign In form when that tab is showing
     var u = document.getElementById('login-username');
     if (!u) return;
     u.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -203,7 +216,7 @@
   }
 
   // Real 1Password browser-extension path: ask the browser's password manager for a saved login and
-  // prefill the Sign in form; the donor then clicks "Sign in". Falls back silently to the demo panel.
+  // prefill the Sign In form; the donor then clicks "Sign In". Falls back silently to the demo panel.
   function onePasswordAssist(panel) {
     var prefilled = false;
     try {
@@ -214,7 +227,7 @@
           if (u && p && cred.id) {
             u.value = cred.id; p.value = cred.password || ''; prefilled = true;
             var hint = document.getElementById('donor-1password-hint');
-            if (hint) hint.textContent = 'Your saved login was filled into the Sign in form below \u2014 click Sign in to continue.';
+            if (hint) hint.textContent = 'Your saved login was filled into the Sign In form above \u2014 click Sign In to continue.';
             focusLogin();
           }
         }).catch(function () {});
@@ -223,30 +236,67 @@
     setTimeout(function () { if (!prefilled) focusLogin(); }, 50);
   }
 
-  // ---------- signed-out view ----------
+  // ---------- signed-out view: one centered credentials card ----------
   function renderSignedOut(message) {
     root.textContent = '';
-    var intro = el('div', 'rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-900');
+    var intro = el('div', 'mx-auto max-w-md rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-900');
     intro.appendChild(el('p', 'font-semibold', '\uD83C\uDF81 Donate toys to San Francisco kids'));
-    intro.appendChild(el('p', 'mt-1 text-sm', 'Create a donor account, then tell us which toys you would like to give, roughly what they are worth, and which ages you are hoping to reach.'));
-    var op = el('p', 'mt-3 flex items-start gap-2 rounded-xl bg-white/70 p-3 text-sm text-stone-700');
-    op.appendChild(el('span', 'text-lg', '\uD83D\uDD10'));
-    var opText = el('span');
-    opText.appendChild(el('strong', null, '1Password Ready \u2014 '));
-    opText.appendChild(document.createTextNode('save your donor account in 1Password for one-click sign-in. Your browser or 1Password will offer to save it when you create your account.'));
-    op.appendChild(opText);
-    intro.appendChild(op);
+    intro.appendChild(el('p', 'mt-1 text-sm', 'Sign in or create a donor account, then tell us which toys you would like to give, roughly what they are worth, and which ages you are hoping to reach.'));
     root.appendChild(intro);
-    root.appendChild(quickSignIn());
-    if (message) { var m = el('p', 'mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-800', message); m.setAttribute('role', 'status'); root.appendChild(m); }
+    if (message) { var m = el('p', 'mx-auto mt-3 max-w-md rounded-lg bg-green-50 p-3 text-sm text-green-800', message); m.setAttribute('role', 'status'); root.appendChild(m); }
 
-    // Create account
-    var reg = el('form', 'mt-4 ' + CARD);
+    var card = el('section', 'mx-auto mt-4 max-w-md rounded-2xl border border-stone-200 bg-white p-5 shadow-lg sm:p-6');
+    card.id = 'donor-credentials-card';
+    card.setAttribute('aria-label', 'Donor sign in or create account');
+
+    // header: segmented tabs + 1Password Ready pill
+    var head = el('div', 'flex items-start gap-2');
+    var tabs = el('div', 'grid flex-1 grid-cols-2 rounded-xl bg-stone-100 p-1');
+    tabs.setAttribute('role', 'tablist');
+    function tabBtn(id, text, panelId) {
+      var t = el('button', '', text); t.type = 'button'; t.id = id; t.setAttribute('role', 'tab'); t.setAttribute('aria-controls', panelId);
+      return t;
+    }
+    var tabLogin = tabBtn('donor-tab-login', 'Sign In', 'donor-login-form');
+    var tabReg = tabBtn('donor-tab-register', 'Create Account', 'donor-register-form');
+    tabs.appendChild(tabLogin); tabs.appendChild(tabReg);
+    head.appendChild(tabs);
+    var pill = el('span', 'mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0572EC]', '');
+    pill.appendChild(icon(OP_SVG, 12)); pill.appendChild(el('span', null, '1Password Ready'));
+    pill.title = 'Save your donor login in 1Password for one-click sign-in.';
+    head.appendChild(pill);
+    card.appendChild(head);
+
+    var PRIMARY = 'mt-4 w-full rounded-lg bg-rose-600 px-4 py-2.5 font-bold text-white shadow-sm hover:bg-rose-700 focus:outline-none focus:ring-4 focus:ring-rose-200';
+
+    // Sign In form
+    var login = el('form', 'mt-5 space-y-3');
+    login.id = 'donor-login-form'; login.method = 'post'; login.action = '/api/donor/login';
+    login.setAttribute('role', 'tabpanel'); login.setAttribute('aria-labelledby', 'donor-tab-login');
+    login.appendChild(field({ id: 'login-username', name: 'username', label: 'Username or email Address *', autocomplete: 'username' }));
+    login.appendChild(field({ id: 'login-password', name: 'password', label: 'Password *', type: 'password', autocomplete: 'current-password' }));
+    var loginStatus = statusLine(); login.appendChild(loginStatus);
+    var loginBtn = submitBtn('Sign In', PRIMARY); login.appendChild(loginBtn);
+    var toReg = el('p', 'mt-3 text-center text-xs text-stone-500');
+    toReg.appendChild(document.createTextNode('New donor? '));
+    var toRegLink = el('button', 'font-semibold text-rose-700 hover:underline', 'Create an account'); toRegLink.type = 'button';
+    toReg.appendChild(toRegLink);
+    login.appendChild(toReg);
+    card.appendChild(login);
+
+    // Create account (separate form so password managers can tell the two apart)
+    var reg = el('form', 'mt-5 space-y-3');
     reg.id = 'donor-register-form'; reg.method = 'post'; reg.action = '/api/donor/register';
-    var regHead = el('div', 'flex flex-wrap items-center justify-between gap-2');
-    regHead.appendChild(el('h2', 'text-lg font-semibold text-rose-800', 'Create your donor account'));
-    var demoBtn = el('button', 'rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100', 'Fill demo credentials');
-    demoBtn.type = 'button';
+    reg.setAttribute('role', 'tabpanel'); reg.setAttribute('aria-labelledby', 'donor-tab-register');
+    reg.appendChild(field({ id: 'reg-full-name', name: 'full_name', label: 'Full name *', autocomplete: 'name' }));
+    reg.appendChild(field({ id: 'reg-email', name: 'email', label: 'Email *', type: 'email', autocomplete: 'email' }));
+    reg.appendChild(field({ id: 'reg-address', name: 'address', label: 'Street address *', autocomplete: 'street-address', max: 300, placeholder: 'e.g. 123 Market St, San Francisco, CA 94103' }));
+    reg.appendChild(field({ id: 'reg-username', name: 'username', label: 'Username *', autocomplete: 'username', max: 40, hint: 'Letters, numbers and . _ - (3\u201340 characters).' }));
+    reg.appendChild(field({ id: 'reg-password', name: 'password', label: 'Password *', type: 'password', autocomplete: 'new-password', minlength: 8, hint: 'At least 8 characters. Let 1Password generate a strong one.' }));
+    var regStatus = statusLine();
+    var demoRow = el('div', 'flex justify-end');
+    var demoBtn = el('button', 'rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100', 'Fill demo credentials');
+    demoBtn.type = 'button'; demoBtn.id = 'donor-fill-demo';
     demoBtn.addEventListener('click', function () {
       var n = Math.floor(100 + Math.random() * 900);
       reg.querySelector('#reg-full-name').value = 'Alex Rivera';
@@ -254,32 +304,38 @@
       reg.querySelector('#reg-address').value = '742 Valencia St, San Francisco, CA 94110';
       reg.querySelector('#reg-username').value = 'sfdonor' + n;
       reg.querySelector('#reg-password').value = 'ToyDrive!2026#' + n;
-      setStatus(regStatus, 'Demo credentials filled — click Create account to register and save them in 1Password.', true);
+      setStatus(regStatus, 'Demo credentials filled \u2014 click Create Account to register and save them in 1Password.', true);
     });
-    regHead.appendChild(demoBtn);
-    reg.appendChild(regHead);
-    var g = el('div', 'mt-3 grid gap-3 sm:grid-cols-2');
-    g.appendChild(field({ id: 'reg-full-name', name: 'full_name', label: 'Full name', autocomplete: 'name' }));
-    g.appendChild(field({ id: 'reg-email', name: 'email', label: 'Email', type: 'email', autocomplete: 'email' }));
-    g.appendChild(field({ id: 'reg-address', name: 'address', label: 'Street address', autocomplete: 'street-address', max: 300, span: true, placeholder: 'e.g. 123 Market St, San Francisco, CA 94103' }));
-    g.appendChild(field({ id: 'reg-username', name: 'username', label: 'Username', autocomplete: 'username', max: 40, hint: 'Letters, numbers and . _ - (3\u201340 characters).' }));
-    g.appendChild(field({ id: 'reg-password', name: 'password', label: 'Password', type: 'password', autocomplete: 'new-password', minlength: 8, hint: 'At least 8 characters. Let 1Password generate a strong one.' }));
-    reg.appendChild(g);
-    var regStatus = statusLine(); reg.appendChild(regStatus);
-    var regBtn = submitBtn('Create account'); reg.appendChild(regBtn);
-    root.appendChild(reg);
+    demoRow.appendChild(demoBtn);
+    reg.appendChild(demoRow);
+    reg.appendChild(regStatus);
+    var regBtn = submitBtn('Create Account', PRIMARY); reg.appendChild(regBtn);
+    var toLogin = el('p', 'mt-3 text-center text-xs text-stone-500');
+    toLogin.appendChild(document.createTextNode('Already have an account? '));
+    var toLoginLink = el('button', 'font-semibold text-rose-700 hover:underline', 'Sign In'); toLoginLink.type = 'button';
+    toLogin.appendChild(toLoginLink);
+    reg.appendChild(toLogin);
+    card.appendChild(reg);
 
-    // Sign in (separate form so password managers can tell the two apart)
-    var login = el('form', 'mt-4 ' + CARD);
-    login.id = 'donor-login-form'; login.method = 'post'; login.action = '/api/donor/login';
-    login.appendChild(el('h2', 'text-lg font-semibold text-rose-800', 'Already have an account? Sign in'));
-    var lg = el('div', 'mt-3 grid gap-3 sm:grid-cols-2');
-    lg.appendChild(field({ id: 'login-username', name: 'username', label: 'Username or email', autocomplete: 'username' }));
-    lg.appendChild(field({ id: 'login-password', name: 'password', label: 'Password', type: 'password', autocomplete: 'current-password' }));
-    login.appendChild(lg);
-    var loginStatus = statusLine(); login.appendChild(loginStatus);
-    var loginBtn = submitBtn('Sign in'); login.appendChild(loginBtn);
-    root.appendChild(login);
+    // "or" divider + stacked 1Password / Google / X buttons + inline demo panel, same card
+    card.appendChild(quickSignIn());
+    root.appendChild(card);
+
+    function showTab(which) {
+      activeAuthTab = which === 'register' ? 'register' : 'login';
+      var isLogin = activeAuthTab === 'login';
+      login.hidden = !isLogin; reg.hidden = isLogin;
+      var on = 'rounded-lg bg-white py-2 text-sm font-semibold text-stone-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-rose-200';
+      var off = 'rounded-lg py-2 text-sm font-medium text-stone-500 hover:text-stone-800 focus:outline-none focus:ring-2 focus:ring-rose-200';
+      tabLogin.className = isLogin ? on : off; tabReg.className = isLogin ? off : on;
+      tabLogin.setAttribute('aria-selected', String(isLogin)); tabReg.setAttribute('aria-selected', String(!isLogin));
+    }
+    window.__donorShowAuthTab = showTab;
+    tabLogin.addEventListener('click', function () { showTab('login'); });
+    tabReg.addEventListener('click', function () { showTab('register'); });
+    toRegLink.addEventListener('click', function () { showTab('register'); var i = reg.querySelector('input'); if (i) i.focus(); });
+    toLoginLink.addEventListener('click', function () { showTab('login'); var i = login.querySelector('input'); if (i) i.focus(); });
+    showTab('login'); // Sign In is the default tab
 
     function wire(form, btn, statusEl, url, busyText, doneText) {
       form.addEventListener('submit', function (ev) {
