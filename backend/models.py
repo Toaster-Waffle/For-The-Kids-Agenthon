@@ -221,3 +221,138 @@ class ListingFlagCreate(BaseModel):
         if v in (None, ""):
             return None
         return normalize_zip(v)  # lenient: a bad ZIP on a flag shouldn't block it
+
+
+# ---------------------------------------------------------------------------
+# Donor accounts (1Password-ready sign-up / sign-in) + toy pledges
+# ---------------------------------------------------------------------------
+TOY_TYPES = {
+    "educational_stem": "Educational / STEM",
+    "books_reading": "Books & Reading",
+    "games_puzzles": "Board Games & Puzzles",
+    "plush_dolls": "Plush & Dolls",
+    "action_vehicles": "Action Figures & Vehicles",
+    "arts_crafts": "Arts & Crafts",
+    "sports_outdoor": "Sports & Outdoor",
+    "baby_toddler": "Baby & Toddler Toys",
+}
+AGE_GROUPS = {
+    "0-2": "0-2 (Infants & Toddlers)",
+    "3-5": "3-5 (Preschool)",
+    "6-8": "6-8 (Early Elementary)",
+    "9-12": "9-12 (Tweens)",
+    "13-17": "13-17 (Teens)",
+    "all": "All Ages",
+}
+DROPOFF_CHOICES = ("drop_off", "pickup", "either")
+
+_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.@+-]{3,40}$")
+
+
+class DonorRegister(BaseModel):
+    full_name: str = Field(min_length=2, max_length=200)
+    address: str = Field(min_length=5, max_length=300)
+    email: str = Field(max_length=200)
+    username: str = Field(min_length=3, max_length=40)
+    password: str = Field(min_length=8, max_length=200, repr=False)
+
+    @field_validator("full_name", "address", "email", "username", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("email")
+    @classmethod
+    def _email_ok(cls, v: str) -> str:
+        if not _EMAIL_RE.match(v):
+            raise ValueError("Please enter a valid email address.")
+        return v.lower()
+
+    @field_validator("username")
+    @classmethod
+    def _username_ok(cls, v: str) -> str:
+        if not _USERNAME_RE.match(v):
+            raise ValueError("Username can use letters, numbers and . _ - + @ (3-40 characters).")
+        return v
+
+
+class DonorLogin(BaseModel):
+    username: str = Field(min_length=1, max_length=200)  # username OR email
+    password: str = Field(min_length=1, max_length=200, repr=False)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class DonorProfile(BaseModel):
+    id: int
+    full_name: str
+    address: str
+    email: str
+    username: str
+    created_at: str
+
+
+class PledgeCreate(BaseModel):
+    toy_types: List[str] = Field(min_length=1, max_length=len(TOY_TYPES))
+    age_groups: List[str] = Field(min_length=1, max_length=len(AGE_GROUPS))
+    estimated_value: float = Field(gt=0, le=1_000_000)
+    quantity: Optional[int] = Field(default=None, ge=1, le=100_000)
+    dropoff_preference: str = "either"
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("toy_types")
+    @classmethod
+    def _types_ok(cls, v: List[str]) -> List[str]:
+        bad = [t for t in v if t not in TOY_TYPES]
+        if bad:
+            raise ValueError("Unknown toy type: " + ", ".join(bad))
+        return list(dict.fromkeys(v))
+
+    @field_validator("age_groups")
+    @classmethod
+    def _ages_ok(cls, v: List[str]) -> List[str]:
+        bad = [a for a in v if a not in AGE_GROUPS]
+        if bad:
+            raise ValueError("Unknown age group: " + ", ".join(bad))
+        return list(dict.fromkeys(v))
+
+    @field_validator("dropoff_preference")
+    @classmethod
+    def _drop_ok(cls, v: str) -> str:
+        if v not in DROPOFF_CHOICES:
+            raise ValueError("Drop-off preference must be one of: " + ", ".join(DROPOFF_CHOICES))
+        return v
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _notes(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+        return v or None
+
+
+class Pledge(BaseModel):
+    id: int
+    toy_types: List[str]
+    age_groups: List[str]
+    estimated_value: float
+    quantity: Optional[int] = None
+    dropoff_preference: str = "either"
+    notes: Optional[str] = None
+    status: str = "pledged"
+    created_at: str
+
+
+class PledgeStats(BaseModel):
+    pledge_count: int = 0
+    total_value: float = 0.0
+    total_items: int = 0
+
+
+class DonorSession(BaseModel):
+    donor: DonorProfile
+    stats: PledgeStats

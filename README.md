@@ -5,7 +5,7 @@ Built for the 1Password x Grok hackathon (FastAPI + a modular HTML / Tailwind / 
 
 A parent or guardian enters their SF ZIP (and optionally kids' ages). The backend asks xAI (Responses API with live
 web search) for current 2026 programs and returns three tiers: `in_zip`, `nearby_sf`, and `online`.
-Two more tabs: **Donate Toys (Coming Soon)**, an AI-assisted donor/nonprofit listing preview, and **Need Human Help?**,
+Two more tabs: **Donate Toys**, a 1Password-ready donor account (create account / sign in) with toy pledges plus an AI-assisted donor/nonprofit listing preview, and **Need Human Help?**,
 an escalation form that logs requests for human review.
 
 ## Geographic scope (SF proper bubble)
@@ -71,6 +71,13 @@ Optional env vars: `XAI_MODEL` (default `grok-4-fast`), `CACHE_TTL_SECONDS` (def
 | `POST /api/donor/assist` | `{description, zip_code?}` returns `{mode, draft, notes}` (AI-assisted in live mode, offline heuristic otherwise) |
 | `POST /api/donor/submissions` | Save a demo donor/nonprofit listing (returns 201) |
 | `GET /api/donor/submissions` | List saved demo submissions |
+| `GET /api/donor/options` | Toy types, age groups and drop-off choices used by the pledge form |
+| `POST /api/donor/register` | Create a donor account `{full_name, address, email, username, password}` (JSON or form post). Returns 201 `{donor, stats}` and sets the HttpOnly `donor_session` cookie |
+| `POST /api/donor/login` | `{username, password}` (username or email). Returns `{donor, stats}` and sets the session cookie |
+| `POST /api/donor/logout` | Ends the session and clears the cookie |
+| `GET /api/donor/me` | Current signed-in donor + pledge stats (401 if signed out) |
+| `POST /api/donor/pledges` | Signed-in donors only: `{toy_types[], age_groups[], estimated_value, quantity?, dropoff_preference?, notes?}` (201) |
+| `GET /api/donor/pledges` | The signed-in donor's pledges |
 | `POST /api/hr/escalations` | "Need Human Help?" request; returns ticket + warm guidance (201) |
 | `GET /api/hr/escalations` | List tickets (admin token if `HR_ADMIN_TOKEN` set) |
 | `POST /api/hr/flags` | Flag an unverified/outdated listing (201) |
@@ -98,7 +105,7 @@ Errors: 422 for an invalid ZIP format; 503 `{detail: {error: "missing_api_key", 
 | `backend/db.py`, `backend/models.py`, `backend/cache.py` | DB Bot |
 | `backend/scout.py` | Scout Bot |
 | `static/recipient.js`, `static/recipient.css` | Recipient Bot |
-| `static/donor.js`, `backend/donor.py` | Donor Bot |
+| `static/donor.js`, `static/donor-account.js`, `backend/donor.py`, `backend/donor_accounts.py` | Donor Bot |
 | `backend/hr.py`, `static/hr.js` | HR Bot |
 | Triage Bot / QC Bot | hotfixes / end-to-end verification |
 

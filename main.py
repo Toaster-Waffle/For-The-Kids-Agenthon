@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
 
-from backend import cache, db, donor, hr, scout  # noqa: E402
+from backend import cache, db, donor, donor_accounts, hr, scout  # noqa: E402
 from backend.models import SearchRequest, SearchResponse  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="SF Holiday Toy Drive Finder", version="1.0.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 app.include_router(donor.router)
+app.include_router(donor_accounts.router)
 app.include_router(hr.router)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 

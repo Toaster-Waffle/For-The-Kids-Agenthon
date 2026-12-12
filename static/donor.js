@@ -1,4 +1,4 @@
-/* "Donate Toys (Coming Soon)": demo of an AI-assisted donor / nonprofit listing form. */
+/* "Donate Toys": demo of an AI-assisted donor / nonprofit listing form (below the donor account + pledge section). */
 (function () {
   'use strict';
   var root = document.getElementById('donor-root');
@@ -24,8 +24,8 @@
 
   // --- layout ---
   var banner = el('div', 'rounded-2xl border border-amber-300 bg-amber-100 p-4 text-amber-900');
-  banner.appendChild(el('p', 'font-semibold', '\uD83C\uDF84 Coming soon: Donate Toys'));
-  banner.appendChild(el('p', 'mt-1 text-sm', 'Soon, donors and nonprofits will be able to list toy drives and toy donations here. This is a preview you can try: nothing is published, and saved entries are demo submissions.'));
+  banner.appendChild(el('p', 'font-semibold', '\uD83C\uDF84 Preview: list a toy drive'));
+  banner.appendChild(el('p', 'mt-1 text-sm', 'Organizing a toy drive or a larger donation? Nonprofits and donors can draft a listing here. This is a preview you can try: nothing is published, and saved entries are demo submissions.'));
   root.appendChild(banner);
 
   var form = el('form', 'mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-rose-100 sm:p-6');
