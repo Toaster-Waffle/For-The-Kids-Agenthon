@@ -1,12 +1,54 @@
-# SF Holiday Toy Drive Finder
+# For the Kids — SF Holiday Toy Drive Finder
 
-A warm, mobile-first web app that helps San Francisco families find free holiday toy drives and gift programs.
-Built for the 1Password x Grok hackathon (FastAPI + a modular HTML / Tailwind / vanilla-JS frontend).
+A warm, festive, mobile-first web app that helps San Francisco families find free holiday toy drives and gift programs.
+Built for the **1Password × Grok Hackathon** (FastAPI + modular HTML / Tailwind / vanilla-JS frontend + Leaflet map).
 
-A parent or guardian enters their SF ZIP (and optionally kids' ages). The backend asks xAI (Responses API with live
-web search) for current 2026 programs and returns three tiers: `in_zip`, `nearby_sf`, and `online`.
-Two more tabs: **Donate Toys**, a 1Password-ready donor account (create account / sign in) with toy pledges plus an AI-assisted donor/nonprofit listing preview, and **Need Human Help?**,
-an escalation form that logs requests for human review.
+> **Note for Judges & Event Coordinators (No Live Data Needed):**
+> This demo runs out of the box in **`MOCK_MODE=true`** using 30 realistic sample San Francisco holiday toy drives across 21 mainland SF ZIP codes (plus 4 nationwide mail-in/online programs)—**no paid xAI API key is required**. All 1Password Environments (`.env`) and `op run` live-mode code and placeholders remain fully intact for secure production deployment.
+
+## Quick Start (Run Locally in ~1 Minute)
+
+Requires **Python 3.9+**.
+
+### 1. Clone the repo
+```bash
+git clone https://github.com/Toaster-Waffle/For-The-Kids-Agenthon.git
+cd For-The-Kids-Agenthon
+```
+
+### 2. Install & start in Demo Mode (`MOCK_MODE=true`)
+
+**macOS / Linux:**
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+MOCK_MODE=true uvicorn main:app --reload --port 8000
+```
+
+**Windows (Git Bash / UCRT64):**
+```bash
+python -m venv .venv && source .venv/Scripts/activate
+pip install -r requirements.txt
+MOCK_MODE=true uvicorn main:app --reload --port 8000
+```
+
+**Windows (PowerShell):**
+```powershell
+py -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:MOCK_MODE="true"; uvicorn main:app --reload --port 8000
+```
+
+### 3. Open the app
+Visit **http://localhost:8000** in your browser!
+
+### What to Try (Demo Guide for Event Coordinators & Judges)
+- **Find Toy Drives:** Enter `94110`, `"Mission District"`, or `"362 Capp St"` plus kids' ages (like `3, 14` or tap `0–4`, `5–11`, `12–17`) to see the faint green ZIP highlight, numbered festive present-box pins, roomy map popups, age-fit badges, and the **Socials** dropdown. Try `94080` (South SF) or `94130` (Treasure Island) to test the strict mainland SF bubble + warm fallback.
+- **Donate Toys (Event Coordinators & Donors):** Open the **Donate Toys** tab (or go straight to **http://localhost:8000/#donate**) to try the 1Password-ready donor sign-in, use the one-click demo donor login (`demo_donor`), log toy pledges, or preview adding a local drive.
+- **Need Human Help?:** Open the **Need Human Help?** tab to test urgent family guidance and escalation tickets.
+- **Run the 452-test QA suite:** `pytest`
+
+---
 
 ## Zillow-style SF Map View
 
