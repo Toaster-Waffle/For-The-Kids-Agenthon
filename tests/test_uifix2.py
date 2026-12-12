@@ -333,7 +333,9 @@ def test_festive_title_hero_and_subtitle(html):
 
 
 def test_all_three_tabs_and_existing_features_survive(html):
-    assert "Find Toy Drives" in html and "Donate Toys" in html and "(Coming Soon)" in html and "Need Human Help?" in html
+    # donor-mvp turned Donate Toys into a working donor-accounts tab, so "(Coming Soon)" was intentionally removed.
+    assert "Find Toy Drives" in html and "Donate Toys" in html and "Need Human Help?" in html
+    assert 'id="donor-account-root"' in html and 'id="donor-root"' in html
     for tab in ("find", "donate", "help"):
         assert 'data-tab="%s"' % tab in html
     assert 'id="sf-map"' in html and "Zillow-style" in html and "Searched ZIP area" in html

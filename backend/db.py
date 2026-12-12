@@ -1,6 +1,7 @@
 """SQLite storage (stdlib sqlite3). Default file: data/toy_drives.db (gitignored)."""
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import time
@@ -154,3 +155,167 @@ def add_escalation(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def list_escalations(limit: int = 100) -> List[Dict[str, Any]]:
     return _rows("escalations", limit)
+
+
+# --- donor accounts, sessions, pledges --------------------------------------
+# Passwords are stored only as salted scrypt hashes (see backend/donor_accounts.py).
+# Session cookies are random tokens; only their SHA-256 digest is stored here.
+ACCOUNT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS donors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name TEXT NOT NULL,
+    address TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    auth_provider TEXT NOT NULL DEFAULT 'password',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS donor_sessions (
+    token_hash TEXT PRIMARY KEY,
+    donor_id INTEGER NOT NULL REFERENCES donors(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS donor_pledges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    donor_id INTEGER NOT NULL REFERENCES donors(id) ON DELETE CASCADE,
+    toy_types TEXT NOT NULL,
+    age_groups TEXT NOT NULL,
+    estimated_value REAL NOT NULL,
+    quantity INTEGER,
+    dropoff_preference TEXT NOT NULL DEFAULT 'either',
+    notes TEXT,
+    status TEXT NOT NULL DEFAULT 'pledged',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_donor_pledges_donor ON donor_pledges(donor_id);
+"""
+
+_PUBLIC_DONOR_COLS = "id, full_name, address, email, username, auth_provider, created_at"
+
+
+def _account_conn(c: sqlite3.Connection) -> None:
+    c.executescript(ACCOUNT_SCHEMA)
+    # Safe migration for databases created before demo social sign-in existed.
+    cols = {r["name"] for r in c.execute("PRAGMA table_info(donors)").fetchall()}
+    if "auth_provider" not in cols:
+        try:
+            c.execute("ALTER TABLE donors ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'password'")
+        except sqlite3.OperationalError as exc:  # another request migrated it first
+            if "duplicate column" not in str(exc).lower():
+                raise
+    c.execute("PRAGMA foreign_keys = ON")
+
+
+def create_donor(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Insert a donor. Returns None if the username or email is already taken."""
+    with connect() as c:
+        _account_conn(c)
+        try:
+            cur = c.execute(
+                "INSERT INTO donors (full_name, address, email, username, password_hash, auth_provider, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (data["full_name"], data["address"], data["email"], data["username"], data["password_hash"],
+                 data.get("auth_provider", "password"), now_iso()),
+            )
+        except sqlite3.IntegrityError:
+            return None
+        r = c.execute("SELECT %s FROM donors WHERE id = ?" % _PUBLIC_DONOR_COLS, (cur.lastrowid,)).fetchone()
+        return dict(r)
+
+
+def donor_by_email(email: str) -> Optional[Dict[str, Any]]:
+    with connect() as c:
+        _account_conn(c)
+        r = c.execute("SELECT %s FROM donors WHERE email = ? LIMIT 1" % _PUBLIC_DONOR_COLS, (email,)).fetchone()
+        return dict(r) if r else None
+
+
+def donor_by_username(username: str) -> Optional[Dict[str, Any]]:
+    with connect() as c:
+        _account_conn(c)
+        r = c.execute("SELECT %s FROM donors WHERE username = ? LIMIT 1" % _PUBLIC_DONOR_COLS, (username,)).fetchone()
+        return dict(r) if r else None
+
+
+def donor_exists(username: str, email: str) -> Dict[str, bool]:
+    with connect() as c:
+        _account_conn(c)
+        u = c.execute("SELECT 1 FROM donors WHERE username = ?", (username,)).fetchone()
+        e = c.execute("SELECT 1 FROM donors WHERE email = ?", (email,)).fetchone()
+        return {"username": bool(u), "email": bool(e)}
+
+
+def donor_for_login(identifier: str) -> Optional[Dict[str, Any]]:
+    """Look up by username or email (case-insensitive). Includes password_hash: never return it to clients."""
+    with connect() as c:
+        _account_conn(c)
+        r = c.execute("SELECT * FROM donors WHERE username = ? OR email = ? LIMIT 1", (identifier, identifier)).fetchone()
+        return dict(r) if r else None
+
+
+def create_donor_session(donor_id: int, token_hash: str, expires_at: float) -> None:
+    with connect() as c:
+        _account_conn(c)
+        c.execute("DELETE FROM donor_sessions WHERE expires_at < ?", (time.time(),))
+        c.execute(
+            "INSERT INTO donor_sessions (token_hash, donor_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token_hash, donor_id, now_iso(), expires_at),
+        )
+
+
+def donor_for_session(token_hash: str) -> Optional[Dict[str, Any]]:
+    with connect() as c:
+        _account_conn(c)
+        r = c.execute(
+            "SELECT d.id, d.full_name, d.address, d.email, d.username, d.auth_provider, d.created_at FROM donor_sessions s "
+            "JOIN donors d ON d.id = s.donor_id WHERE s.token_hash = ? AND s.expires_at > ?",
+            (token_hash, time.time()),
+        ).fetchone()
+        return dict(r) if r else None
+
+
+def delete_donor_session(token_hash: str) -> None:
+    with connect() as c:
+        _account_conn(c)
+        c.execute("DELETE FROM donor_sessions WHERE token_hash = ?", (token_hash,))
+
+
+def add_pledge(donor_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    with connect() as c:
+        _account_conn(c)
+        cur = c.execute(
+            "INSERT INTO donor_pledges (donor_id, toy_types, age_groups, estimated_value, quantity, dropoff_preference, notes, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 'pledged', ?)",
+            (donor_id, json.dumps(data["toy_types"]), json.dumps(data["age_groups"]), data["estimated_value"],
+             data.get("quantity"), data.get("dropoff_preference", "either"), data.get("notes"), now_iso()),
+        )
+        return _pledge_dict(c.execute("SELECT * FROM donor_pledges WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+def list_pledges(donor_id: int, limit: int = 100) -> List[Dict[str, Any]]:
+    with connect() as c:
+        _account_conn(c)
+        rows = c.execute(
+            "SELECT * FROM donor_pledges WHERE donor_id = ? ORDER BY id DESC LIMIT ?", (donor_id, int(limit))
+        ).fetchall()
+        return [_pledge_dict(r) for r in rows]
+
+
+def pledge_stats(donor_id: int) -> Dict[str, Any]:
+    with connect() as c:
+        _account_conn(c)
+        r = c.execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(estimated_value), 0) AS total, COALESCE(SUM(quantity), 0) AS items "
+            "FROM donor_pledges WHERE donor_id = ?", (donor_id,)
+        ).fetchone()
+        return {"pledge_count": r["n"], "total_value": round(float(r["total"]), 2), "total_items": int(r["items"])}
+
+
+def _pledge_dict(r: sqlite3.Row) -> Dict[str, Any]:
+    d = dict(r)
+    d["toy_types"] = json.loads(d["toy_types"])
+    d["age_groups"] = json.loads(d["age_groups"])
+    d.pop("donor_id", None)
+    return d

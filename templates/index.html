@@ -44,7 +44,7 @@
       <button role="tab" id="tab-find" data-tab="find" aria-controls="panel-find" aria-selected="true"
         class="tab-btn flex-1 px-2 py-3 text-sm font-semibold sm:text-base">Find Toy Drives</button>
       <button role="tab" id="tab-donate" data-tab="donate" aria-controls="panel-donate" aria-selected="false"
-        class="tab-btn flex-1 px-2 py-3 text-sm font-semibold sm:text-base">Donate Toys <span class="block text-xs font-normal sm:inline">(Coming Soon)</span></button>
+        class="tab-btn flex-1 px-2 py-3 text-sm font-semibold sm:text-base">Donate Toys</button>
       <button role="tab" id="tab-help" data-tab="help" aria-controls="panel-help" aria-selected="false"
         class="tab-btn flex-1 px-2 py-3 text-sm font-semibold sm:text-base">Need Human Help?</button>
     </div>
@@ -116,9 +116,10 @@
       </div>
     </section>
 
-    <!-- Donor preview: static/donor.js -->
+    <!-- Donor accounts + pledges: static/donor-account.js; AI listing preview: static/donor.js -->
     <section id="panel-donate" role="tabpanel" aria-labelledby="tab-donate" class="hidden">
-      <div id="donor-root" class="mx-auto max-w-3xl"></div>
+      <div id="donor-account-root"></div>
+      <div id="donor-root" class="mt-10 hidden"></div>
     </section>
 
     <!-- Human help: static/hr.js -->
@@ -170,10 +171,13 @@
       }
       tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.tab); }); });
       window.showTab = show;
+      var initialHash = (window.location.hash || '').replace(/^#/, '');
+      if (initialHash && document.getElementById('panel-' + initialHash)) show(initialHash);
       if (document.body.dataset.mockMode === 'true') document.getElementById('mock-badge').classList.remove('hidden');
     })();
   </script>
   <script src="/static/recipient.js" defer></script>
+  <script src="/static/donor-account.js" defer></script>
   <script src="/static/donor.js" defer></script>
   <script src="/static/hr.js" defer></script>
 </body>

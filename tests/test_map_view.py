@@ -40,7 +40,8 @@ def test_index_loads_leaflet_css_and_js_with_sri(html):
 
 def test_index_loads_frontend_scripts_and_css_in_order(html):
     srcs = re.findall(r'<script[^>]+src="(/static/[^"]+)"', html)
-    assert srcs == ["/static/recipient.js", "/static/donor.js", "/static/hr.js"]
+    # donor-mvp added /static/donor-account.js (donor accounts + pledges) between recipient.js and donor.js.
+    assert srcs == ["/static/recipient.js", "/static/donor-account.js", "/static/donor.js", "/static/hr.js"]
     assert '/static/recipient.css' in html
     assert "cdn.tailwindcss.com" in html
 
