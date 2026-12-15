@@ -16,6 +16,7 @@ import httpx
 
 from .models import (
     LOCATION_HELP,
+    BAY_BBOX,
     SF_BBOX,
     SF_PROPER_ZIPS,
     LocationError,
@@ -25,7 +26,7 @@ from .models import (
     ToyDriveCard,
     age_focus_label,
     ages_match,
-    is_sf_proper_zip,
+    is_bay_area_zip,
     normalize_zip,
     parse_ages,
     program_has_ended,
@@ -44,10 +45,10 @@ MISSING_KEY_MESSAGE = (
 )
 
 OUTSIDE_SF_NOTICE = (
-    "Thank you for reaching out! Our local listings cover San Francisco proper "
-    "(ZIP codes 94102\u201394129, 94131\u201394134 and 94158), so we can't show drives for "
-    "{zip} directly. Here are some programs in San Francisco, plus verified online and "
-    "mail-in programs that help families anywhere. If you need a hand, use the "
+    "Thank you for reaching out! Our local listings cover the nine-county San Francisco Bay Area "
+    "(San Francisco, San Mateo, Santa Clara, Alameda, Contra Costa, Marin, Napa, Solano, and Sonoma), "
+    "so we can't show drives for {zip} directly. Here are some Bay Area programs, plus verified online "
+    "and mail-in programs that help families anywhere. If you need a hand, use the "
     "\"Need Human Help?\" tab and a real person will follow up."
 )
 
@@ -61,16 +62,14 @@ LIVE_DISCLAIMER = (
 )
 
 # Places that must never appear in the SF-proper tiers.
+_STREET_AFTER = (
+    r"(?:ave|avenue|st|street|blvd|boulevard|way|rd|road|dr|drive|pl|place|ct|court|ln|lane|terr|terrace)"
+)
 _EXCLUDED_PLACES = re.compile(
-    # Cities / counties that must never appear in the SF-proper tiers. Names that are ALSO real SF street or
-    # neighborhood names (San Bruno Ave, San Jose Ave, Marin St, Marina, Alameda St, Palo Alto Ave, Brisbane St)
-    # are only matched when they are NOT followed by a street suffix, and every pattern is word-bounded so
-    # "Marina" never trips "Marin".
-    r"\bsouth\s+san\s+francisco\b|\bdaly\s+city\b|\btreasure\s+island\b|\byerba\s+buena\s+island\b|"
-    r"\boakland\b|\bberkeley\b|\bemeryville\b|\bsan\s+rafael\b|\bsausalito\b|\bmill\s+valley\b|\btiburon\b|"
-    r"\bsan\s+mateo\b|\bpacifica\b|\bcolma\b|\bmillbrae\b|\bburlingame\b|\bredwood\s+city\b|"
-    r"\bmarin\s+(?:county|city|headlands)\b|\bmarin,?\s+(?:ca|california)\b|"
-    r"\b(?:san\s+bruno|san\s+jose|palo\s+alto|alameda|brisbane)\b(?!\s+(?:ave|avenue|st|street|blvd|boulevard|way|rd|road|dr|drive|pl|place|ct|court|ln|lane|terr|terrace)\b)",
+    # Cities outside the nine-county Bay Area. A following street suffix means an SF street
+    # (Sacramento St, Stockton St), not the city.
+    r"\b(?:sacramento|stockton|modesto|fresno|monterey|tracy)\b(?!\s+" + _STREET_AFTER + r"\b)|"
+    r"\blos\s+angeles\b|\bsan\s+diego\b|\bsanta\s+cruz\b",
     re.I,
 )
 
@@ -399,10 +398,10 @@ def _nearest_zip(lat: float, lng: float) -> Optional[str]:
 
 async def geocode_address(text: str) -> Optional[Dict[str, Any]]:
     """Look an address up on OpenStreetMap Nominatim (no API key). Returns {zip_code, lat, lng} or None on any failure."""
-    q = text if re.search(r"san\s+francisco|\bsf\b", text, re.I) else text + ", San Francisco, CA"
+    q = text if re.search(r"\b(?:ca|california)\b", text, re.I) else text + ", California"
     params = {
         "q": q, "format": "jsonv2", "addressdetails": 1, "limit": 1, "countrycodes": "us",
-        "viewbox": "-122.55,37.84,-122.33,37.65", "bounded": 0,
+        "viewbox": "%s,%s,%s,%s" % (BAY_BBOX[2], BAY_BBOX[1], BAY_BBOX[3], BAY_BBOX[0]), "bounded": 0,
     }
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(NOMINATIM_TIMEOUT), headers={"User-Agent": NOMINATIM_UA}) as client:
@@ -420,7 +419,7 @@ async def geocode_address(text: str) -> Optional[Dict[str, Any]]:
         return None
     addr = hit.get("address") or {}
     post = normalize_zip(str(addr.get("postcode", "")).split("-")[0]) if addr.get("postcode") else None
-    inside = SF_BBOX[0] <= lat <= SF_BBOX[1] and SF_BBOX[2] <= lng <= SF_BBOX[3]
+    inside = BAY_BBOX[0] <= lat <= BAY_BBOX[1] and BAY_BBOX[2] <= lng <= BAY_BBOX[3]
     if not post and inside:
         post = _nearest_zip(lat, lng)
     if not post:
@@ -435,7 +434,7 @@ async def resolve_location(text: str) -> ResolvedLocation:
         geo = await geocode_address(text)
         if geo:
             loc.zip_code = geo["zip_code"]
-            loc.outside_sf = not is_sf_proper_zip(geo["zip_code"])
+            loc.outside_sf = not is_bay_area_zip(geo["zip_code"])
             loc.lat, loc.lng = geo["lat"], geo["lng"]
     if not loc.zip_code:
         raise LocationError(LOCATION_HELP)
@@ -443,8 +442,13 @@ async def resolve_location(text: str) -> ResolvedLocation:
 
 
 def _mock_search(zip_code: str, ages: List[int], place: Optional[str] = None, point=None) -> SearchResponse:
-    outside = not is_sf_proper_zip(zip_code)
-    center = None if outside else SF_ZIP_CENTERS.get(zip_code, SF_DEFAULT_CENTER)
+    outside = not is_bay_area_zip(zip_code)
+    if zip_code in SF_ZIP_CENTERS:
+        center = SF_ZIP_CENTERS[zip_code]
+    elif zip_code in SF_PROPER_ZIPS:
+        center = SF_DEFAULT_CENTER
+    else:
+        center = None
     origin = tuple(point) if (point and not outside) else center  # exact address if we have one, else the ZIP centre
     in_zip, others = [], []
     for d in _SF_DRIVES:
@@ -512,13 +516,14 @@ _SYSTEM_PROMPT = (
     "You help San Francisco families find REAL, CURRENT holiday toy drives and gift assistance "
     "programs for the 2026 holiday season. Use web search; only include programs you found evidence "
     "for, and give each one's real direct_link. Never invent programs, addresses or dates. "
-    "Geographic rule: only mainland San Francisco proper (ZIPs 94102-94129, 94131-94134, 94158). "
-    "NEVER include South San Francisco, Daly City, Brisbane, Treasure Island, the East Bay, Marin, or "
-    "anything across a bridge in in_zip or nearby_sf. Respond with ONLY a JSON object of the form "
+    "Geographic rule: the nine-county San Francisco Bay Area only "
+    "(San Francisco, San Mateo, Santa Clara, Alameda, Contra Costa, Marin, Napa, Solano, Sonoma). "
+    "NEVER include Sacramento, Stockton, Tracy, Monterey, Santa Cruz, or anywhere outside those counties "
+    "in in_zip or nearby_sf. Respond with ONLY a JSON object of the form "
     '{"in_zip":[...],"nearby_sf":[...],"online":[...]} where every item has the keys: program_name, '
     "organization, zip_code, address, distance_note, dates_or_deadline, eligibility, direct_link, "
     'social_links (array of {"platform","url"}), age_min, age_max (integers 0-17: the youngest and oldest child the program is best suited for, e.g. 0 and 4 for a babies/toddlers drive, 12 and 17 for a teen gift-card drive, 0 and 17 when all ages are welcome), lat, lng (decimal-degree WGS84 coordinates of the street '
-    "address, only if you are confident; they must fall inside mainland San Francisco). Use null for unknown values. online items are verified "
+    "address, only if you are confident; they must fall inside the nine-county Bay Area). Use null for unknown values. online items are verified "
     "nationwide online / mail-in programs and have zip_code null."
 )
 
@@ -531,13 +536,13 @@ def _user_prompt(zip_code: str, ages: List[int], outside: bool, place: Optional[
         zip_code = "%s (near %s)" % (zip_code, place)
     if outside:
         return (
-            "The family entered ZIP %s, which is outside San Francisco proper. Return in_zip as an empty "
-            "list, up to 6 nearby_sf programs anywhere in SF proper, and up to 5 online/mail-in programs. "
+            "The family entered ZIP %s, which is outside the nine-county San Francisco Bay Area. Return in_zip as an empty "
+            "list, up to 6 nearby_sf programs anywhere in the Bay Area, and up to 5 online/mail-in programs. "
             "Kids' ages: %s." % (zip_code, ages_txt)
         )
     return (
-        "Family ZIP: %s (San Francisco). Kids' ages: %s. Return in_zip (drives located in %s), nearby_sf "
-        "(up to 6 more in SF proper, closest first, only if in_zip is sparse) and online (up to 5 verified "
+        "Family ZIP: %s (San Francisco Bay Area). Kids' ages: %s. Return in_zip (drives located in %s), nearby_sf "
+        "(up to 6 more in the Bay Area, closest first, only if in_zip is sparse) and online (up to 5 verified "
         "nationwide online/mail-in programs). Focus on 2026 holiday season." % (zip_code, ages_txt, zip_code)
     )
 
@@ -589,8 +594,8 @@ def _cards(items: Any) -> List[ToyDriveCard]:
     return out
 
 
-def _is_sf_proper_card(card: ToyDriveCard) -> bool:
-    if not is_sf_proper_zip(card.zip_code):
+def _is_service_card(card: ToyDriveCard) -> bool:
+    if not is_bay_area_zip(card.zip_code):
         return False
     return not _EXCLUDED_PLACES.search(" ".join(filter(None, [card.address, card.organization, card.program_name])))
 
@@ -620,11 +625,11 @@ def filter_tiers(zip_code: str, in_zip: List[ToyDriveCard], nearby: List[ToyDriv
             bucket.append(card)
 
     for c in in_zip:
-        if not _is_sf_proper_card(c):
+        if not _is_service_card(c):
             continue
-        add(clean_in if c.zip_code == zip_code and is_sf_proper_zip(zip_code) else clean_near, c)
+        add(clean_in if c.zip_code == zip_code and is_bay_area_zip(zip_code) else clean_near, c)
     for c in nearby:
-        if _is_sf_proper_card(c):
+        if _is_service_card(c):
             add(clean_near, c)
     clean_online = [c for c in online if not _EXCLUDED_PLACES.search(c.address or "")]
     for c in clean_online:
@@ -637,7 +642,7 @@ def filter_tiers(zip_code: str, in_zip: List[ToyDriveCard], nearby: List[ToyDriv
 
 async def _live_search(zip_code: str, ages: List[int], place: Optional[str] = None, point=None) -> SearchResponse:
     key = _api_key()
-    outside = not is_sf_proper_zip(zip_code)
+    outside = not is_bay_area_zip(zip_code)
     body = {
         "model": os.getenv("XAI_MODEL", DEFAULT_MODEL),
         "input": [

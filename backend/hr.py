@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Header, HTTPException
 
 from . import db
-from .models import EscalationCreate, EscalationTicket, ListingFlagCreate, is_sf_proper_zip
+from .models import EscalationCreate, EscalationTicket, ListingFlagCreate, is_bay_area_zip
 
 router = APIRouter(prefix="/api/hr", tags=["hr"])
 
@@ -18,9 +18,9 @@ def guidance_for(zip_code: Optional[str], category: str = "general", urgent: boo
     if urgent or category == "urgent_need":
         tips.append("If anyone is in immediate danger, call 911.")
         tips.append("For food, shelter or urgent family help right now, dial 211 (or text your ZIP to 898211).")
-    if zip_code and not is_sf_proper_zip(zip_code):
+    if zip_code and not is_bay_area_zip(zip_code):
         tips.append(
-            "Our local listings cover San Francisco proper, so %s is outside them. We'll still have a person look at "
+            "Our local listings cover the nine-county Bay Area, so %s is outside them. We'll still have a person look at "
             "your request, and the online / mail-in programs on the Find Toy Drives tab are open to families everywhere." % zip_code
         )
     if category == "listing_problem":

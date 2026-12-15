@@ -6,7 +6,7 @@ import pytest
 from backend import scout
 from backend.models import (
     DonorSubmissionCreate, EscalationCreate, SF_PROPER_ZIPS, SearchRequest, ToyDriveCard,
-    is_sf_proper_zip, normalize_zip,
+    is_bay_area_zip, is_sf_proper_zip, normalize_zip,
 )
 from conftest import SF_ALLOWED_ZIPS, live_card
 
@@ -74,13 +74,23 @@ def test_search_get_and_post_agree(mock_client):
     assert a == b and a["kids_ages"] == [3, 7]
 
 
-@pytest.mark.parametrize("z", sorted(EXCLUDED))
+OUTSIDE_BAY = {"95814": "Sacramento", "90001": "Los Angeles", "93940": "Monterey", "95060": "Santa Cruz", "94101": "not a ZIP we serve"}
+
+
+@pytest.mark.parametrize("z", ["94014", "94080", "94607", "95112", "94901", "94130"])
+def test_search_bay_area_zip_is_in_the_service_area(mock_client, z):
+    body = mock_client.post("/api/search", json={"zip_code": z}).json()
+    assert body["outside_sf"] is False and body["zip_code"] == z
+    assert is_bay_area_zip(z)
+
+
+@pytest.mark.parametrize("z", sorted(OUTSIDE_BAY))
 def test_search_excluded_zip_is_handled_cleanly_without_leakage(mock_client, z):
     r = mock_client.post("/api/search", json={"zip_code": z})
     assert r.status_code == 200, r.text  # contract: warm notice, not an error
     body = r.json()
     assert body["outside_sf"] is True
-    assert body["in_zip"] == [], "excluded ZIP %s (%s) must have an empty in_zip tier" % (z, EXCLUDED[z])
+    assert body["in_zip"] == [], "excluded ZIP %s (%s) must have an empty in_zip tier" % (z, OUTSIDE_BAY[z])
     assert body["zip_center"] is None
     assert body["notice"] and "San Francisco" in body["notice"] and z in body["notice"]
     assert body["nearby_sf"], "should still show SF programs"
@@ -150,34 +160,42 @@ LEAKY = [
 GOOD = live_card(program_name="Legit Mission Drive", zip_code="94110")
 
 
-def test_live_search_filters_every_non_sf_card_from_both_tiers(live_client, xai):
-    xai.respond_tiers(in_zip=LEAKY + [GOOD], nearby_sf=LEAKY + [live_card(program_name="Legit Sunset", zip_code="94122", address="1305 18th Ave, San Francisco, CA 94122")])
+def test_live_search_keeps_bay_area_cards_and_drops_cards_with_no_zip(live_client, xai):
+    xai.respond_tiers(in_zip=LEAKY + [GOOD], nearby_sf=[live_card(program_name="Legit Sunset", zip_code="94122", address="1305 18th Ave, San Francisco, CA 94122")])
     r = live_client.post("/api/search", json={"zip_code": "94110"})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert [c["program_name"] for c in body["in_zip"]] == ["Legit Mission Drive"]
-    assert [c["program_name"] for c in body["nearby_sf"]] == ["Legit Sunset"]
+    assert {c["program_name"] for c in body["in_zip"]} == {"Legit Mission Drive", "Daly text, SF zip", "Org in Oakland"}
+    assert "SSF drive" in {c["program_name"] for c in body["nearby_sf"]}
+    assert "Oakland" in {c["program_name"] for c in body["nearby_sf"]}
+    assert "No zip" not in {c["program_name"] for c in body["in_zip"] + body["nearby_sf"]}
+    assert "Bad zip" not in {c["program_name"] for c in body["in_zip"] + body["nearby_sf"]}
 
 
-@pytest.mark.parametrize("z", ["94130", "94080", "94014", "94607"])
+@pytest.mark.parametrize("z", ["95814", "90001", "93940"])
 def test_live_search_excluded_zip_never_gets_in_zip_tier(live_client, xai, z):
     xai.respond_tiers(in_zip=LEAKY + [GOOD], nearby_sf=[live_card(program_name="Legit Sunset", zip_code="94122")])
     body = live_client.post("/api/search", json={"zip_code": z}).json()
     assert body["outside_sf"] is True and body["in_zip"] == [] and body["zip_center"] is None
-    assert {c["program_name"] for c in body["nearby_sf"]} == {"Legit Mission Drive", "Legit Sunset"}
+    names = {c["program_name"] for c in body["nearby_sf"]}
+    assert names and names <= {
+        "SSF drive", "Daly zip", "Daly text, SF zip", "Brisbane", "Treasure Island", "Oakland",
+        "Berkeley", "Marin", "Org in Oakland", "Legit Mission Drive", "Legit Sunset",
+    }
+    assert "No zip" not in names and "Bad zip" not in names
     assert "Thank you for reaching out" in body["notice"]
 
 
 def test_live_prompt_states_the_bubble_rule(live_client, xai):
     live_client.post("/api/search", json={"zip_code": "94110"})
     sent = xai.calls[0].content.decode()
-    for needle in ("94102-94129", "94131-94134", "94158", "South San Francisco", "Treasure Island", "East Bay", "Marin", "bridge"):
+    for needle in ("nine-county", "San Mateo", "Alameda", "Sacramento", "Monterey", "Santa Cruz"):
         assert needle in sent, needle
 
 
 def test_live_online_cards_with_excluded_address_are_dropped_and_zip_cleared(live_client, xai):
     xai.respond_tiers(online=[
-        live_card(program_name="Oakland office", zip_code=None, address="1 Broadway, Oakland, CA"),
+        live_card(program_name="Sacramento office", zip_code=None, address="1 Capitol Mall, Sacramento, CA"),
         live_card(program_name="Web program", zip_code="94110", address=None, lat=None, lng=None),
     ])
     body = live_client.post("/api/search", json={"zip_code": "94110"}).json()
@@ -216,18 +234,19 @@ def test_donor_assist_flags_excluded_zip(mock_client):
 
 
 def test_hr_guidance_mentions_outside_zip_only_for_excluded(client):
-    out = client.get("/api/hr/guidance", params={"zip_code": "94130"}).json()["guidance"]
+    out = client.get("/api/hr/guidance", params={"zip_code": "95814"}).json()["guidance"]
     assert any("outside" in g for g in out)
     inside = client.get("/api/hr/guidance", params={"zip_code": "94110"}).json()["guidance"]
     assert not any("outside" in g for g in inside)
 
 
-@pytest.mark.parametrize("addr", [
-    "1 Main St, Marin County, CA 94123", "5 Elm Ave, South San Francisco, CA 94123", "9 Oak St, San Bruno, CA 94134",
-    "2 Pine St, San Jose, CA 94112", "3 Hill Rd, Daly City, CA 94134", "4 Bay Dr, Brisbane, CA 94124",
-    "1 Treasure Island Rd, Treasure Island, CA 94123", "7 Broadway, Oakland, CA 94110", "8 Shattuck Ave, Berkeley, CA 94110",
+@pytest.mark.parametrize("addr,zip_code", [
+    ("1 Capitol Mall, Sacramento, CA 95814", "95814"),
+    ("2 Pacific Ave, Santa Cruz, CA 95060", "95060"),
+    ("3 Alvarado St, Monterey, CA 93940", "93940"),
 ])
-def test_live_filter_still_drops_real_excluded_cities(live_client, xai, addr):
-    xai.respond_tiers(in_zip=[live_card(program_name="Out of area drive", address=addr, zip_code=addr.split()[-1])])
+def test_live_filter_still_drops_cities_outside_the_bay(live_client, xai, addr, zip_code):
+    xai.respond_tiers(in_zip=[live_card(program_name="Out of area drive", address=addr, zip_code=zip_code)])
     body = live_client.post("/api/search", json={"zip_code": "94110"}).json()
-    assert not body["in_zip"] and not body["nearby_sf"], addr
+    names = [c["program_name"] for c in body["in_zip"] + body["nearby_sf"]]
+    assert "Out of area drive" not in names, addr

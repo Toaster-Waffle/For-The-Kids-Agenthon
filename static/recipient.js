@@ -111,7 +111,7 @@
         nb.setAttribute('aria-label', 'Listing number ' + (idx + 1));
         head.appendChild(nb);
       }
-      var tierLabel = tier === 'in' ? 'In your ZIP' : tier === 'ended' ? 'Date passed' : 'Nearby SF';
+      var tierLabel = tier === 'in' ? 'In your ZIP' : tier === 'ended' ? 'Date passed' : 'Nearby';
       head.appendChild(el('span', 'tier-badge ' + tier, tierLabel));
       art.appendChild(head);
     }
@@ -364,7 +364,7 @@
     var box = el('div', 'map-popup');
     var head = el('div', 'card-head');
     head.appendChild(el('span', 'num-badge ' + it.tier, String(it.num)));
-    head.appendChild(el('span', 'tier-badge ' + it.tier, it.tier === 'in' ? 'In your ZIP' : 'Nearby SF'));
+    head.appendChild(el('span', 'tier-badge ' + it.tier, it.tier === 'in' ? 'In your ZIP' : 'Nearby'));
     box.appendChild(head);
     box.appendChild(el('h4', null, c.program_name));
     box.appendChild(el('p', 'pp-org', c.organization + (c.zip_code ? ' \u00B7 ' + c.zip_code : '')));
@@ -522,7 +522,7 @@
     var pinCount = items.filter(function (it) { return hasCoords(it.c); }).length;
     summary.textContent = '';
     enteredAges = data.kids_ages || [];
-    var heading = data.outside_sf ? 'San Francisco programs near you'
+    var heading = data.outside_sf ? 'Bay Area programs near you'
       : data.searched_address ? 'Toy drives near ' + data.searched_address + ' (' + data.zip_code + ')'
       : 'Toy drives for ' + data.zip_code;
     summary.appendChild(el('h2', 'text-lg font-bold text-rose-800', '\uD83C\uDF84 ' + heading));
@@ -532,7 +532,7 @@
         '\u2728 ' + matches + ' of ' + items.length + ' drives fit ages ' + agesLabel(enteredAges) + ' \u2014 shown first'));
     }
     summary.appendChild(el('p', 'text-sm text-stone-600',
-      (data.outside_sf ? '' : inZip.length + ' in your ZIP \u00B7 ') + nearby.length + ' nearby in SF \u00B7 ' + online.length + ' online / mail-in' +
+      (data.outside_sf ? '' : inZip.length + ' in your ZIP \u00B7 ') + nearby.length + ' nearby in the Bay Area \u00B7 ' + online.length + ' online / mail-in' +
       (pinCount ? ' \u00B7 ' + pinCount + ' on the map' : '')));
 
     function section(title, sub, tier, arr, offset, emptyMsg) {
@@ -554,7 +554,7 @@
       section('In your ZIP code (' + data.zip_code + ')', 'Drives and programs right in your neighborhood.', 'in', inZip, 0,
         'We don\u2019t have a confirmed listing in ' + data.zip_code + ' yet. Check the nearby and online options.');
     }
-    section('Nearby in San Francisco', 'A short trip away, still within the city.', 'near', nearby, inZip.length, 'No nearby listings right now.');
+    section('Nearby in the Bay Area', 'A short trip away, still in the nine-county Bay Area.', 'near', nearby, inZip.length, 'No nearby listings right now.');
     if (ended.length) {
       var endedSec = el('section', 'mt-4');
       endedSec.appendChild(el('h3', 'tier-title', 'Past deadlines'));
@@ -599,7 +599,7 @@
   function errorText(status, body) {
     var d = body && body.detail;
     if (d && typeof d === 'object' && !Array.isArray(d) && d.message) return d.message;
-    if (Array.isArray(d) && d.length) return 'Please enter a San Francisco address, neighborhood or 5-digit ZIP code (like 94110).';
+    if (Array.isArray(d) && d.length) return 'Please enter a Bay Area address, neighborhood or 5-digit ZIP code (like 94110 or 94607).';
     if (typeof d === 'string') return d;
     return 'Something went wrong (error ' + status + '). Please try again, or use \u201CNeed Human Help?\u201D.';
   }
@@ -633,7 +633,7 @@
     var where = zipInput.value.trim();
     show(errBox, false);
     if (!where) {
-      errBox.textContent = 'Please enter your San Francisco address, neighborhood or 5-digit ZIP code (like 94110).';
+      errBox.textContent = 'Please enter your Bay Area address, neighborhood or 5-digit ZIP code (like 94110 or 94607).';
       show(errBox, true); zipInput.focus(); return;
     }
     btn.disabled = true; btn.classList.add('opacity-60');

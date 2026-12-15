@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
 
 from backend import cache, db, donor, donor_accounts, hr, scout  # noqa: E402
-from backend.models import LOCATION_HELP, LocationError, SearchRequest, SearchResponse, is_sf_proper_zip  # noqa: E402
+from backend.models import LOCATION_HELP, LocationError, SearchRequest, SearchResponse, is_bay_area_zip  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -67,7 +67,7 @@ async def _run_search(req: SearchRequest) -> SearchResponse:
                 loc = await scout.resolve_location(req.address or req.query or req.zip_code)
                 if req.zip_code and req.zip_code != loc.zip_code:  # an explicit valid ZIP always wins
                     loc.zip_code = req.zip_code
-                    loc.outside_sf = not is_sf_proper_zip(req.zip_code)
+                    loc.outside_sf = not is_bay_area_zip(req.zip_code)
                     loc.lat = loc.lng = None
         except LocationError as exc:
             raise HTTPException(status_code=422, detail=str(exc))

@@ -225,12 +225,21 @@ def test_mock_cards_are_not_duplicated_across_tiers(mock_client):
 # ------------------------------------------------------------------ ToyDriveCard coordinate validator
 @pytest.mark.parametrize("lat,lng", [
     (37.823, -122.370),   # Treasure Island
-    (37.9, -122.5),       # Marin side
-    (37.80, -122.27),     # Oakland waterfront
-    (37.65, -122.40),     # Brisbane / SSF
+    (37.9, -122.5),       # Marin
+    (37.80, -122.27),     # Oakland
     (37.6879, -122.4702), # Daly City
 ])
-def test_card_drops_coordinates_outside_sf(lat, lng):
+def test_card_keeps_coordinates_inside_the_bay_area(lat, lng):
+    c = ToyDriveCard(program_name="x", organization="y", lat=lat, lng=lng)
+    assert c.lat == lat and c.lng == lng
+
+
+@pytest.mark.parametrize("lat,lng", [
+    (38.58, -121.49),  # Sacramento
+    (34.05, -118.24),  # Los Angeles
+    (36.60, -121.89),  # Monterey
+])
+def test_card_drops_coordinates_outside_the_bay_area(lat, lng):
     c = ToyDriveCard(program_name="x", organization="y", lat=lat, lng=lng)
     assert c.lat is None and c.lng is None
 
@@ -246,22 +255,16 @@ def test_card_requires_both_finite_coordinates(lat, lng):
     assert c.lat is None and c.lng is None
 
 
-def test_card_strict_bounds_exclude_yerba_buena_island():
-    """KNOWN-BUG CHECK: Yerba Buena Island / Treasure Island causeway (37.810, -122.362) is across the bridge, not mainland SF.
-    backend.models.SF_BBOX allows lng up to -122.355 so this pin is kept; strict bound is lng <= -122.380."""
-    c = ToyDriveCard(program_name="x", organization="y", lat=37.810, lng=-122.362)
-    assert c.lat is None and c.lng is None
-
-
-def test_card_strict_bounds_exclude_daly_city_border_sliver():
-    """KNOWN-BUG CHECK: lat 37.705 is south of the SF/Daly City line (~37.708) but inside SF_BBOX (min lat 37.703)."""
-    c = ToyDriveCard(program_name="x", organization="y", lat=37.705, lng=-122.46)
-    assert c.lat is None and c.lng is None
+def test_card_keeps_yerba_buena_and_daly_city_border_pins():
+    island = ToyDriveCard(program_name="x", organization="y", lat=37.810, lng=-122.362)
+    border = ToyDriveCard(program_name="x", organization="y", lat=37.705, lng=-122.46)
+    assert (island.lat, island.lng) == (37.810, -122.362)
+    assert (border.lat, border.lng) == (37.705, -122.46)
 
 
 def test_live_filter_keeps_zip_but_drops_bad_pin(live_client, xai):
-    """A card in a valid SF ZIP with a Treasure-Island pin keeps its card but loses the pin."""
-    xai.respond_tiers(in_zip=[live_card(lat=37.823, lng=-122.37)])
+    """A card in a Bay Area ZIP with a Sacramento pin keeps its card but loses the pin."""
+    xai.respond_tiers(in_zip=[live_card(lat=38.58, lng=-121.49)])
     body = live_client.post("/api/search", json={"zip_code": "94110"}).json()
     assert len(body["in_zip"]) == 1
     assert body["in_zip"][0]["lat"] is None and body["in_zip"][0]["lng"] is None
@@ -314,7 +317,7 @@ def test_css_and_html_have_present_box_pin_and_zip_legend():
     css = read_static("recipient.css")
     for sel in (".pin-num", ".p-bow", ".num-badge", "scale(1.18)", ".dot.zip"):
         assert sel in css, sel
-    assert "Searched ZIP area" in (ROOT / "templates" / "index.html").read_text()
+    assert "Searched ZIP area" in (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
 
 # ---------------------------------------------------------------- uiFixes: Socials dropdown
 def test_recipient_socials_dropdown():

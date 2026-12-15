@@ -8,6 +8,8 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .bay_area_zips import BAY_AREA_ZIPS
+
 # ---------------------------------------------------------------------------
 # SF proper ZIP bubble
 # ---------------------------------------------------------------------------
@@ -24,6 +26,8 @@ SF_PROPER_ZIPS = frozenset(
 # Rough (min_lat, max_lat, min_lng, max_lng) box around mainland SF proper. Treasure Island (lat ~37.82),
 # Daly City / Brisbane (south of 37.708), Yerba Buena Island (lng -122.362) and everything across the bridges fall outside it.
 SF_BBOX = (37.708, 37.812, -122.515, -122.380)
+# Nine-county Bay Area. East edge stops before Sacramento; south edge stops before Monterey.
+BAY_BBOX = (36.90, 38.90, -123.55, -121.60)
 
 _ZIP_RE = re.compile(r"^\s*([0-9]{5})(?:-[0-9]{4})?\s*$", re.ASCII)
 
@@ -39,6 +43,12 @@ def normalize_zip(value: Optional[str]) -> Optional[str]:
 def is_sf_proper_zip(value: Optional[str]) -> bool:
     z = normalize_zip(value)
     return z is not None and z in SF_PROPER_ZIPS
+
+
+def is_bay_area_zip(value: Optional[str]) -> bool:
+    """True for a ZIP in the nine-county Bay Area service area."""
+    z = normalize_zip(value)
+    return z is not None and z in BAY_AREA_ZIPS
 
 
 _MONTH_NUMBER = {
@@ -253,16 +263,16 @@ class ToyDriveCard(BaseModel):
 
     @model_validator(mode="after")
     def _coords_in_sf(self):
-        # Both or neither, and only inside the mainland-SF bounding box (excludes Treasure Island, Daly City, bridges).
+        # Both or neither, and only inside the nine-county Bay Area.
         if self.lat is None or self.lng is None or not (
-            SF_BBOX[0] <= self.lat <= SF_BBOX[1] and SF_BBOX[2] <= self.lng <= SF_BBOX[3]
+            BAY_BBOX[0] <= self.lat <= BAY_BBOX[1] and BAY_BBOX[2] <= self.lng <= BAY_BBOX[3]
         ):
             self.lat = None
             self.lng = None
         return self
 
 
-LOCATION_HELP = "Please enter a 5-digit San Francisco ZIP code, a neighborhood (like Mission District), or an SF street address (like 362 Capp St)."
+LOCATION_HELP = "Please enter a 5-digit Bay Area ZIP code, a neighborhood (like Mission District or Oakland), or a street address (like 362 Capp St)."
 
 
 class SearchRequest(BaseModel):
@@ -542,15 +552,15 @@ def resolve_location_input(text: Optional[str]) -> ResolvedLocation:
     street = looks_like_street_address(raw)
     only_zip = normalize_zip(raw)
     if only_zip:
-        return ResolvedLocation(zip_code=only_zip, outside_sf=only_zip not in SF_PROPER_ZIPS)
+        return ResolvedLocation(zip_code=only_zip, outside_sf=not is_bay_area_zip(only_zip))
     m = _ZIP_IN_TEXT_RE.search(raw)
     if m and not (m.start() == 0 and street):  # "12345 Foo St" is a street number, not a ZIP
         z = m.group(1)
         label = clean_address_label(raw) or None
-        return ResolvedLocation(zip_code=z, label=label, outside_sf=z not in SF_PROPER_ZIPS, street_address=street)
+        return ResolvedLocation(zip_code=z, label=label, outside_sf=not is_bay_area_zip(z), street_address=street)
     outside = find_outside_place(raw)
     if outside:
-        return ResolvedLocation(zip_code=outside[1], label=outside[0], outside_sf=True)
+        return ResolvedLocation(zip_code=outside[1], label=outside[0], outside_sf=not is_bay_area_zip(outside[1]))
     hood = find_neighborhood(raw)
     if hood:
         label = hood[0] if not street else (clean_address_label(raw) or hood[0])

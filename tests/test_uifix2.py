@@ -6,7 +6,7 @@ import pytest
 
 from backend import scout
 from backend.models import (
-    LocationError, SearchRequest, ToyDriveCard, age_focus_label, ages_match, parse_ages, resolve_location_input,
+    LocationError, SearchRequest, ToyDriveCard, age_focus_label, ages_match, is_bay_area_zip, parse_ages, resolve_location_input,
 )
 from conftest import REAL_GEOCODE_ADDRESS, ROOT, SF_ALLOWED_ZIPS, live_card
 
@@ -43,16 +43,17 @@ def _miles_of(card):
     ("Visitacion Valley", "94134", False), ("Bernal Heights", "94110", False), ("Glen Park", "94131", False),
     ("Hayes Valley", "94102", False), ("Dogpatch", "94107", False), ("Nob Hill", "94109", False),
     ("Russian Hill", "94109", False), ("Pacific Heights", "94115", False),
-    ("Daly City", "94014", True), ("South San Francisco", "94080", True), ("Brisbane", "94005", True),
-    ("Treasure Island", "94130", True), ("Yerba Buena Island", "94130", True), ("Oakland, CA", "94607", True),
-    ("Berkeley", "94704", True), ("Marin", "94901", True), ("Sausalito", "94965", True),
-    ("San Mateo", "94401", True), ("Pacifica", "94044", True), ("94130", "94130", True), ("94014", "94014", True),
+    ("Daly City", "94014", False), ("South San Francisco", "94080", False), ("Brisbane", "94005", False),
+    ("Treasure Island", "94130", False), ("Yerba Buena Island", "94130", False), ("Oakland, CA", "94607", False),
+    ("Berkeley", "94704", False), ("Marin", "94901", False), ("Sausalito", "94965", False),
+    ("San Mateo", "94401", False), ("Pacifica", "94044", False), ("94130", "94130", False), ("94014", "94014", False),
+    ("95814", "95814", True),
 ])
 def test_resolver_zip_neighborhood_and_outside_places(text, zip_code, outside):
     loc = resolve_location_input(text)
     assert loc.zip_code == zip_code and loc.outside_sf is outside
     if not outside:
-        assert zip_code in SF_ALLOWED_ZIPS
+        assert is_bay_area_zip(zip_code)
 
 
 def test_resolver_extracts_zip_from_full_address_and_keeps_label():
@@ -68,7 +69,7 @@ def test_resolver_street_address_without_zip_needs_geocoding():
 def test_resolver_marina_is_not_marin_and_sf_streets_are_not_cities():
     assert resolve_location_input("Marina").outside_sf is False
     assert resolve_location_input("123 Marin St").street_address is True  # a street, not Marin County
-    assert resolve_location_input("Marin County").outside_sf is True
+    assert resolve_location_input("Marin County").outside_sf is False
 
 
 @pytest.mark.parametrize("text", ["abc", "", "   ", "hello world", "\uff19\uff14\uff11\uff11\uff10", "9411", "x" * 300])
@@ -132,20 +133,17 @@ def test_street_address_without_zip_and_dead_geocoder_is_a_friendly_422(mock_cli
     assert r.status_code == 422 and "ZIP" in r.json()["detail"] and "street address" in r.json()["detail"]
 
 
-def test_geocoded_address_outside_sf_gets_the_warm_fallback(mock_client, monkeypatch):
-    _stub_geocode(monkeypatch, {"zip_code": "94014", "lat": None, "lng": None})
-    b = mock_client.post("/api/search", json={"query": "1 Serramonte Blvd"}).json()
+def test_geocoded_address_outside_the_bay_gets_the_warm_fallback(mock_client, monkeypatch):
+    _stub_geocode(monkeypatch, {"zip_code": "95814", "lat": None, "lng": None})
+    b = mock_client.post("/api/search", json={"query": "1 Capitol Ave"}).json()
     assert b["outside_sf"] is True and b["in_zip"] == [] and b["nearby_sf"] and b["online"] and b["zip_center"] is None
 
 
 @pytest.mark.parametrize("place,zip_code", [("Daly City", "94014"), ("Oakland", "94607"), ("Treasure Island", "94130"), ("South San Francisco", "94080")])
-def test_outside_places_return_graceful_outside_sf(mock_client, place, zip_code):
+def test_bay_area_places_are_in_the_service_area(mock_client, place, zip_code):
     b = mock_client.post("/api/search", json={"query": place}).json()
-    assert b["outside_sf"] is True and b["zip_code"] == zip_code and b["searched_address"] == place
-    assert b["in_zip"] == [] and b["nearby_sf"] and b["online"]
-    assert place in b["notice"] and "Thank you for reaching out" in b["notice"]
-    for c in b["nearby_sf"]:
-        assert c["zip_code"] in SF_ALLOWED_ZIPS
+    assert b["outside_sf"] is False and b["zip_code"] == zip_code and b["searched_address"] == place
+    assert b["nearby_sf"] and b["online"]
 
 
 def test_explicit_valid_zip_wins_over_free_text(mock_client):
@@ -198,7 +196,7 @@ def test_nominatim_request_is_polite_and_us_scoped(nominatim):
     assert str(req.url).startswith("https://nominatim.openstreetmap.org/search")
     assert req.headers["user-agent"] == "ForTheKidsSF/1.0"
     q = req.url.params
-    assert q["countrycodes"] == "us" and "San Francisco" in q["q"] and q["format"] == "jsonv2" and q["limit"] == "1"
+    assert q["countrycodes"] == "us" and "California" in q["q"] and q["format"] == "jsonv2" and q["limit"] == "1"
     assert scout.NOMINATIM_TIMEOUT == 2.5
 
 
@@ -207,10 +205,10 @@ def test_nominatim_missing_postcode_falls_back_to_nearest_sf_zip(nominatim):
     assert _geocode("362 Capp St")["zip_code"] == "94110"
 
 
-def test_nominatim_outside_sf_point_drops_coordinates(nominatim):
-    nominatim(httpx.Response(200, json=[{"lat": "37.6879", "lon": "-122.4702", "address": {"postcode": "94014"}}]))
-    g = _geocode("1 Serramonte Blvd")
-    assert g == {"zip_code": "94014", "lat": None, "lng": None}
+def test_nominatim_outside_bay_point_drops_coordinates(nominatim):
+    nominatim(httpx.Response(200, json=[{"lat": "38.5816", "lon": "-121.4944", "address": {"postcode": "95814"}}]))
+    g = _geocode("1 Capitol Mall")
+    assert g == {"zip_code": "95814", "lat": None, "lng": None}
 
 
 @pytest.mark.parametrize("response", [
@@ -329,7 +327,7 @@ def test_festive_title_hero_and_subtitle(html):
     assert "<title>For the Kids \u2014 The SF Bay Area's Holiday Toy Drive Finder</title>" in html
     assert re.search(r"<h1[^>]*>\s*For the <span[^>]*>Kids</span>", html)
     assert "Santa needs all the help he can get" in html and "lucky for him, he has some friends near you" in html
-    assert "Enter your SF address or ZIP code to find local holiday toy drives." in html
+    assert "Enter your Bay Area address or ZIP code to find local holiday toy drives." in html
 
 
 def test_all_three_tabs_and_existing_features_survive(html):
@@ -350,7 +348,7 @@ def test_search_input_accepts_addresses(html):
     tag = m.group(0)
     assert "maxlength=\"5\"" not in tag and "inputmode=\"numeric\"" not in tag and "pattern=" not in tag
     assert 'placeholder="e.g. 94110, Mission District, or 362 Capp St"' in tag
-    assert "SF address or ZIP code" in html
+    assert "Bay Area address or ZIP code" in html
 
 
 def test_age_quick_tap_chips_exist(html):

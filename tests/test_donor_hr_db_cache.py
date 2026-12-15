@@ -218,7 +218,7 @@ def test_escalation_urgent_need_category_without_flag_still_shows_emergency_guid
     assert any("911" in g for g in b["guidance"])
 
 
-@pytest.mark.parametrize("z", ["94130", "94080", "94014", "94607"])
+@pytest.mark.parametrize("z", ["95814", "90001", "93940"])
 def test_escalation_out_of_area_zip_gets_outside_sf_guidance_but_is_accepted(client, z):
     b = client.post("/api/hr/escalations", json={"message": "I live outside SF", "category": "out_of_area", "zip_code": z}).json()
     assert b["zip_code"] == z and any("outside" in g and z in g for g in b["guidance"])
@@ -332,7 +332,7 @@ def test_guidance_endpoint_matrix(client):
     g = lambda **p: " ".join(client.get("/api/hr/guidance", params=p).json()["guidance"])
     assert "911" in g(urgent="true") and "211" in g(urgent="true")
     assert "911" in g(category="urgent_need")
-    assert "outside" in g(zip_code="94130") and "outside" not in g(zip_code="94110")
+    assert "outside" in g(zip_code="95814") and "outside" not in g(zip_code="94110")
     assert "Thank you for helping" in g(category="listing_problem")
     assert "real person" in g()
     assert client.get("/api/hr/guidance", params={"urgent": "maybe"}).status_code == 422
