@@ -1,6 +1,8 @@
 /* "Donate Toys": demo of an AI-assisted donor / nonprofit listing form (below the donor account + pledge section). */
 (function () {
   'use strict';
+  var panel = document.getElementById('panel-donate');
+  if (panel && panel.dataset.comingSoon === 'true') return;
   var root = document.getElementById('donor-root');
   if (!root) return;
 

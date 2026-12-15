@@ -116,10 +116,15 @@
       </div>
     </section>
 
-    <!-- Donor accounts + pledges: static/donor-account.js; AI listing preview: static/donor.js -->
-    <section id="panel-donate" role="tabpanel" aria-labelledby="tab-donate" class="hidden">
-      <div id="donor-account-root"></div>
-      <div id="donor-root" class="mt-10 hidden"></div>
+    <!-- Donor accounts stay in the scripts, but this launch shows a non-interactive preview. -->
+    <section id="panel-donate" role="tabpanel" aria-labelledby="tab-donate" class="hidden" data-coming-soon="true">
+      <div class="mx-auto max-w-3xl rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-rose-100 sm:p-10">
+        <p class="text-sm font-semibold uppercase tracking-wide text-rose-700">Donate Toys</p>
+        <h2 class="mt-2 text-2xl font-semibold text-rose-900">Coming soon</h2>
+        <p class="mx-auto mt-3 max-w-md text-stone-600">We're getting ready for donors and nonprofits to list toy drives here. Nothing on this tab can be used yet. Families can keep using Find Toy Drives.</p>
+      </div>
+      <div id="donor-account-root" hidden inert></div>
+      <div id="donor-root" hidden inert></div>
     </section>
 
     <!-- Human help: static/hr.js -->

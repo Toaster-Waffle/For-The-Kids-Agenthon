@@ -1,6 +1,8 @@
 /* Donate Toys: single credentials card (Sign In / Create Account tabs, 1Password-ready) + stacked 1Password / Google / X buttons + toy pledges. */
 (function () {
   'use strict';
+  var panel = document.getElementById('panel-donate');
+  if (panel && panel.dataset.comingSoon === 'true') return;
   var root = document.getElementById('donor-account-root');
   if (!root) return;
 
