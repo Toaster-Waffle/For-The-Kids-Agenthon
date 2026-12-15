@@ -326,7 +326,7 @@ def html(client):
 
 
 def test_festive_title_hero_and_subtitle(html):
-    assert "<title>For the Kids \u2014 SF Holiday Toy Drive Finder</title>" in html
+    assert "<title>For the Kids \u2014 The SF Bay Area's Holiday Toy Drive Finder</title>" in html
     assert re.search(r"<h1[^>]*>\s*For the <span[^>]*>Kids</span>", html)
     assert "Santa needs all the help he can get" in html and "lucky for him, he has some friends near you" in html
     assert "Enter your SF address or ZIP code to find local holiday toy drives." in html
