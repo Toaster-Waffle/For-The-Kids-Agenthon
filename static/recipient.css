@@ -175,6 +175,7 @@
 .tier-badge.ended { background: #e7e5e4; color: #44403c; }
 .drive-card.ended { background: #fafaf9; }
 .hero-sub { margin: .75rem auto 0; max-width: 34rem; font-size: 1.05rem; line-height: 1.5; color: #57534e; }
+.hero-counties { margin: .85rem auto 0; max-width: 36rem; font-size: .92rem; line-height: 1.45; color: #9f1239; }
 @media (min-width: 640px) { .hero-title { font-size: 3.6rem; } .hero-sub { font-size: 1.15rem; } }
 @media (prefers-reduced-motion: reduce) { .sparkle, .flake, .hero-gift, .hero-garland::after { animation: none; } .flake { opacity: .4; top: 20%; } }
 

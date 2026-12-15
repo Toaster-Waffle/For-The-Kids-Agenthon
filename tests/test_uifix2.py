@@ -327,6 +327,8 @@ def test_festive_title_hero_and_subtitle(html):
     assert "<title>For the Kids \u2014 The SF Bay Area's Holiday Toy Drive Finder</title>" in html
     assert re.search(r"<h1[^>]*>\s*For the <span[^>]*>Kids</span>", html)
     assert "Santa needs all the help he can get" in html and "lucky for him, he has some friends near you" in html
+    assert "nine counties" in html and "Sonoma" in html
+    assert "https://app.slack.com/t/forthekids-california/join/V8xMT2tqWff" in (STATIC / "hr.js").read_text(encoding="utf-8")
     assert "Enter your Bay Area address or ZIP code to find local holiday toy drives." in html
 
 
