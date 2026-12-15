@@ -476,7 +476,7 @@ def test_schema_invalid_cache_row_does_not_break_search(live_client, xai, db_fil
 def test_search_response_schema_shape(mock_client):
     body = mock_client.post("/api/search", json={"zip_code": "94110", "kids_ages": "4"}).json()
     parsed = SearchResponse(**body)  # strict re-validation of the wire format
-    assert set(body) == {"zip_code", "outside_sf", "zip_center", "notice", "mode", "kids_ages", "searched_address", "search_point", "in_zip", "nearby_sf", "online", "disclaimer"}
+    assert set(body) == {"zip_code", "outside_sf", "zip_center", "notice", "mode", "kids_ages", "searched_address", "search_point", "in_zip", "nearby_sf", "online", "ended", "disclaimer"}
     for c in parsed.in_zip + parsed.nearby_sf + parsed.online:
         assert c.program_name and c.organization
         for s in c.social_links:

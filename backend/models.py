@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import date
 from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -38,6 +39,52 @@ def normalize_zip(value: Optional[str]) -> Optional[str]:
 def is_sf_proper_zip(value: Optional[str]) -> bool:
     z = normalize_zip(value)
     return z is not None and z in SF_PROPER_ZIPS
+
+
+_MONTH_NUMBER = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+_MONTH_RE = (
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+)
+
+
+def program_has_ended(text: Optional[str], today: Optional[date] = None) -> bool:
+    """True when a listing's last mentioned date is before today.
+
+    Dates with no year use this year, except January/February written during
+    November/December, which are treated as next year. Unparseable text and
+    phrases like "ongoing" stay visible.
+    """
+    if text is None or not str(text).strip():
+        return False
+    today = today or date.today()
+    low = str(text).lower()
+    if re.search(r"\b(ongoing|year[-\s]?round|no deadline)\b", low):
+        return False
+    found: List[date] = []
+    for match in re.finditer(
+        r"\b(" + _MONTH_RE + r")\.?\s+(\d{1,2})(?:\s*(?:-|–|—|to|through)\s*(\d{1,2}))?(?:,?\s*(20\d{2}))?",
+        low,
+    ):
+        month = _MONTH_NUMBER[match.group(1)[:3]]
+        day = int(match.group(3) or match.group(2))
+        if match.group(4):
+            year = int(match.group(4))
+        elif month <= 2 and today.month >= 11:
+            year = today.year + 1
+        else:
+            year = today.year
+        try:
+            found.append(date(year, month, day))
+        except ValueError:
+            continue
+    if found:
+        return max(found) < today
+    years = [int(y) for y in re.findall(r"\b(20\d{2})\b", low)]
+    return bool(years) and max(years) < today.year
 
 
 _AGE_WORDS = [
@@ -160,6 +207,7 @@ class ToyDriveCard(BaseModel):
     age_max: Optional[int] = None
     age_focus: Optional[str] = None
     age_match: bool = False
+    expired: bool = False
 
     @field_validator("age_min", "age_max", mode="before")
     @classmethod
@@ -276,6 +324,7 @@ class SearchResponse(BaseModel):
     in_zip: List[ToyDriveCard] = Field(default_factory=list)
     nearby_sf: List[ToyDriveCard] = Field(default_factory=list)
     online: List[ToyDriveCard] = Field(default_factory=list)
+    ended: List[ToyDriveCard] = Field(default_factory=list)
     disclaimer: Optional[str] = None
 
 

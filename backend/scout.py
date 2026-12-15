@@ -28,6 +28,7 @@ from .models import (
     is_sf_proper_zip,
     normalize_zip,
     parse_ages,
+    program_has_ended,
     resolve_location_input,
 )  # noqa: F401  (resolve_location_input is re-exported for main.py)
 
@@ -479,6 +480,12 @@ def _mock_search(zip_code: str, ages: List[int], place: Optional[str] = None, po
     online = [dict(p, age_match=ages_match(p.get("age_min"), p.get("age_max"), ages)) for p in _ONLINE_PROGRAMS]
     if ages:
         online.sort(key=lambda d: not d["age_match"])
+    in_cards = [ToyDriveCard(**d) for d in in_zip]
+    near_cards = [ToyDriveCard(**d) for d in nearby]
+    online_cards = [ToyDriveCard(**d) for d in online]
+    in_cards, ended_in = split_ended(in_cards)
+    near_cards, ended_near = split_ended(near_cards)
+    online_cards, ended_online = split_ended(online_cards)
     return SearchResponse(
         zip_code=zip_code,
         outside_sf=outside,
@@ -490,9 +497,10 @@ def _mock_search(zip_code: str, ages: List[int], place: Optional[str] = None, po
         mode="mock",
         kids_ages=ages,
         search_point=list(point) if (point and not outside) else None,
-        in_zip=[ToyDriveCard(**d) for d in in_zip],
-        nearby_sf=[ToyDriveCard(**d) for d in nearby],
-        online=[ToyDriveCard(**d) for d in online],
+        in_zip=in_cards,
+        nearby_sf=near_cards,
+        online=online_cards,
+        ended=ended_in + ended_near + ended_online,
         disclaimer=MOCK_DISCLAIMER,
     )
 
@@ -587,6 +595,18 @@ def _is_sf_proper_card(card: ToyDriveCard) -> bool:
     return not _EXCLUDED_PLACES.search(" ".join(filter(None, [card.address, card.organization, card.program_name])))
 
 
+def split_ended(cards: List[ToyDriveCard]):
+    """Move listings whose deadline is already past into a separate list."""
+    current: List[ToyDriveCard] = []
+    ended: List[ToyDriveCard] = []
+    for card in cards:
+        if program_has_ended(card.dates_or_deadline):
+            ended.append(card.model_copy(update={"expired": True}))
+        else:
+            current.append(card)
+    return current, ended
+
+
 def filter_tiers(zip_code: str, in_zip: List[ToyDriveCard], nearby: List[ToyDriveCard], online: List[ToyDriveCard]):
     """Strict SF-proper enforcement on the model's output."""
     clean_in: List[ToyDriveCard] = []
@@ -657,11 +677,15 @@ async def _live_search(zip_code: str, ages: List[int], place: Optional[str] = No
         None if in_zip else
         "We couldn't confirm a drive in %s yet, but these nearby San Francisco programs and online options may help." % zip_code
     )
+    in_zip, ended_in = split_ended(in_zip)
+    nearby, ended_near = split_ended(nearby)
+    online, ended_online = split_ended(online)
     return SearchResponse(
         zip_code=zip_code, outside_sf=outside, notice=notice, mode="live", kids_ages=ages,
         zip_center=None if outside else zip_center(zip_code),
         search_point=list(point) if (point and not outside) else None,
-        in_zip=in_zip, nearby_sf=nearby, online=online[:8], disclaimer=LIVE_DISCLAIMER,
+        in_zip=in_zip, nearby_sf=nearby, online=online[:8],
+        ended=ended_in + ended_near + ended_online, disclaimer=LIVE_DISCLAIMER,
     )
 
 

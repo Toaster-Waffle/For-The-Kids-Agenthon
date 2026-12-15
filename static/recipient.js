@@ -101,15 +101,18 @@
   }
 
   function card(c, tier, idx) {
-    var art = el('article', 'drive-card' + (tier ? ' tier-' + tier : ''));
+    var art = el('article', 'drive-card' + (tier ? ' tier-' + tier : '') + (c.expired ? ' ended' : ''));
     if (idx != null) art.setAttribute('data-idx', String(idx));
     if (tier) {
       // Number badge = the same 1-based number printed on this card's map pin.
       var head = el('div', 'card-head');
-      var nb = el('span', 'num-badge ' + tier, String(idx + 1));
-      nb.setAttribute('aria-label', 'Listing number ' + (idx + 1));
-      head.appendChild(nb);
-      head.appendChild(el('span', 'tier-badge ' + tier, tier === 'in' ? 'In your ZIP' : 'Nearby SF'));
+      if (idx != null) {
+        var nb = el('span', 'num-badge ' + tier, String(idx + 1));
+        nb.setAttribute('aria-label', 'Listing number ' + (idx + 1));
+        head.appendChild(nb);
+      }
+      var tierLabel = tier === 'in' ? 'In your ZIP' : tier === 'ended' ? 'Date passed' : 'Nearby SF';
+      head.appendChild(el('span', 'tier-badge ' + tier, tierLabel));
       art.appendChild(head);
     }
     art.appendChild(el('h3', null, c.program_name));
@@ -122,6 +125,7 @@
     field(dl, 'ZIP code', c.zip_code || 'Online / mail-in');
     field(dl, 'Distance', c.distance_note);
     field(dl, 'Dates / deadline', c.dates_or_deadline);
+    if (c.expired) field(dl, 'Status', 'This date has passed');
     field(dl, 'Who can get help', c.eligibility);
     art.appendChild(dl);
 
@@ -510,6 +514,7 @@
     var inZip = data.outside_sf ? [] : (data.in_zip || []);
     var nearby = data.nearby_sf || [];
     var online = data.online || [];
+    var ended = data.ended || [];
     inZip.forEach(function (c) { items.push({ c: c, tier: 'in' }); });
     nearby.forEach(function (c) { items.push({ c: c, tier: 'near' }); });
     items.forEach(function (it, i) { it.num = i + 1; }); // 1-based: in_zip first, then nearby_sf
@@ -550,6 +555,15 @@
         'We don\u2019t have a confirmed listing in ' + data.zip_code + ' yet. Check the nearby and online options.');
     }
     section('Nearby in San Francisco', 'A short trip away, still within the city.', 'near', nearby, inZip.length, 'No nearby listings right now.');
+    if (ended.length) {
+      var endedSec = el('section', 'mt-4');
+      endedSec.appendChild(el('h3', 'tier-title', 'Past deadlines'));
+      endedSec.appendChild(el('p', 'tier-sub', 'These dates have already passed, so they are kept separate from current drives.'));
+      var endedBox = el('div', 'mt-3');
+      ended.forEach(function (c) { endedBox.appendChild(card(c, 'ended', null)); });
+      endedSec.appendChild(endedBox);
+      listEl.appendChild(endedSec);
+    }
 
     online.forEach(function (c) { onlineList.appendChild(card(c, null, null)); });
     show(onlineSec, true);
