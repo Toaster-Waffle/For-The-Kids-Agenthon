@@ -5,6 +5,7 @@ import hmac
 import os
 from typing import Any, Dict, List, Optional
 
+import httpx
 from fastapi import APIRouter, Header, HTTPException
 
 from . import db
@@ -25,8 +26,56 @@ def guidance_for(zip_code: Optional[str], category: str = "general", urgent: boo
         )
     if category == "listing_problem":
         tips.append("Thank you for helping keep listings accurate \u2013 we'll review it and update or remove it if needed.")
-    tips.append("A real person reviews every request. We'll use the contact info you shared to follow up.")
+    tips.append("A real person reads every note and will follow up if you left a way to reach you.")
     return tips
+
+
+def notify_slack(text: str) -> bool:
+    """Post one message to the help channel. The webhook URL stays on the server."""
+    url = os.getenv("SLACK_WEBHOOK_URL", "").strip()
+    if not url.startswith("https://hooks.slack.com/"):
+        return False
+    try:
+        resp = httpx.post(url, json={"text": text}, timeout=10.0)
+    except httpx.HTTPError:
+        return False
+    return resp.status_code < 300
+
+
+def _line(label: str, value: Optional[str]) -> Optional[str]:
+    value = (value or "").strip()
+    return "%s: %s" % (label, value) if value else None
+
+
+def _escalation_slack_text(row: Dict[str, Any]) -> str:
+    head = "Help request #%s" % row["id"]
+    if row.get("urgent"):
+        head += " (urgent)"
+    lines = [head, "About: %s" % row.get("category", "general")]
+    for extra in (
+        _line("Name", row.get("name")),
+        _line("Reach them", row.get("contact")),
+        _line("ZIP", row.get("zip_code")),
+        _line("Kids' ages", row.get("kids_ages")),
+    ):
+        if extra:
+            lines.append(extra)
+    lines.extend(["", row.get("message") or ""])
+    return "\n".join(lines)
+
+
+def _flag_slack_text(row: Dict[str, Any]) -> str:
+    lines = ["Listing flag #%s" % row["id"], "Program: %s" % row.get("program_name", "")]
+    for extra in (
+        _line("Organization", row.get("organization")),
+        _line("Reason", row.get("reason")),
+        _line("ZIP", row.get("zip_code")),
+        _line("Link", row.get("direct_link")),
+        _line("Details", row.get("details")),
+    ):
+        if extra:
+            lines.append(extra)
+    return "\n".join(lines)
 
 
 def _require_admin(token: Optional[str]) -> None:
@@ -52,7 +101,9 @@ def create_escalation(body: EscalationCreate) -> EscalationTicket:
     data = body.model_dump()
     if data["urgent"] and data["category"] == "general":
         data["category"] = "urgent_need"
-    return _ticket(db.add_escalation(data))
+    ticket = _ticket(db.add_escalation(data))
+    posted = notify_slack(_escalation_slack_text(ticket.model_dump()))
+    return ticket.model_copy(update={"slack_posted": posted})
 
 
 @router.get("/escalations", response_model=List[EscalationTicket])
@@ -64,9 +115,11 @@ def list_escalations(limit: int = 50, x_admin_token: Optional[str] = Header(defa
 @router.post("/flags", status_code=201)
 def create_flag(body: ListingFlagCreate) -> Dict[str, Any]:
     row = db.add_flag(body.model_dump())
+    posted = notify_slack(_flag_slack_text(row))
     return {
         "id": row["id"],
         "status": row["status"],
+        "slack_posted": posted,
         "message": "Thank you! We've flagged this listing for a human to double-check.",
     }
 

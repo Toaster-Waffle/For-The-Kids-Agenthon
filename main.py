@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 load_dotenv(override=False)
 
 from fastapi import FastAPI, HTTPException, Request  # noqa: E402
-from fastapi.responses import HTMLResponse  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
 
@@ -39,6 +39,11 @@ app.include_router(donor.router)
 app.include_router(donor_accounts.router)
 app.include_router(hr.router)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return FileResponse(BASE_DIR / "static" / "favicon.svg", media_type="image/svg+xml")
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -78,7 +83,7 @@ async def _run_search(req: SearchRequest) -> SearchResponse:
         if scout.is_mock_mode():
             result = await scout.search(zip_code, req.kids_ages, place, point)
         else:
-            key = "search:%s:%s" % (zip_code, scout.parse_ages(req.kids_ages))
+            key = "search:v2:%s:%s" % (zip_code, scout.parse_ages(req.kids_ages))
             result = None
             hit = cache.get(key)
             if hit:

@@ -328,7 +328,9 @@ def test_festive_title_hero_and_subtitle(html):
     assert re.search(r"<h1[^>]*>\s*For the <span[^>]*>Kids</span>", html)
     assert "Santa needs all the help he can get" in html and "lucky for him, he has some friends near you" in html
     assert "nine counties" in html and "Sonoma" in html
-    assert "https://app.slack.com/t/forthekids-california/join/V8xMT2tqWff" in (STATIC / "hr.js").read_text(encoding="utf-8")
+    hr_js = (STATIC / "hr.js").read_text(encoding="utf-8")
+    assert "Send to Santa!" in hr_js
+    assert "slack.com" not in hr_js and "Join the Slack" not in hr_js
     assert "Enter your Bay Area address or ZIP code to find local holiday toy drives." in html
 
 

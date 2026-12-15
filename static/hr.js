@@ -11,26 +11,76 @@
     if (Array.isArray(d) && d.length) return d.map(function (e) { return (e.loc ? e.loc[e.loc.length - 1] + ': ' : '') + e.msg; }).join('; ');
     return typeof d === 'string' ? d : 'Something went wrong. Please try again.';
   }
-  var SLACK_HELP_URL = 'https://app.slack.com/t/forthekids-california/join/V8xMT2tqWff';
+  var INPUT = 'mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-200';
 
-  // ---------- Talk to a person: Slack, not an email form ----------
+  // ---------- One-way notes. Families never see or join the team's channel. ----------
   var root = document.getElementById('hr-root');
   if (root) {
     var intro = el('div', 'rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-900');
     intro.appendChild(el('p', 'font-semibold', 'We\u2019re here to help \uD83D\uDC9B'));
-    intro.appendChild(el('p', 'mt-1 text-sm', 'Can\u2019t find a drive, live outside the Bay Area, or need a person to look with you? Message us on Slack and someone on the team will follow up.'));
+    intro.appendChild(el('p', 'mt-1 text-sm', 'Write what you need and send it to Santa\u2019s helpers. A person on our team reads every note. You don\u2019t need an account.'));
     intro.appendChild(el('p', 'mt-2 text-sm font-medium', 'In an emergency call 911. For urgent food, shelter, or family help, dial 211.'));
     root.appendChild(intro);
 
-    var card = el('div', 'mt-4 rounded-2xl bg-white p-4 text-center shadow-sm ring-1 ring-rose-100 sm:p-6');
-    card.appendChild(el('h2', 'text-lg font-semibold text-rose-800', 'Talk to a person'));
-    card.appendChild(el('p', 'mt-2 text-sm text-stone-600', 'We don\u2019t take these requests by email. Join the For the Kids Slack and send us a note there.'));
-    var link = el('a', 'mt-4 inline-block w-full rounded-xl bg-rose-600 px-4 py-3 font-semibold text-white hover:bg-rose-700', 'Open Slack');
-    link.href = SLACK_HELP_URL;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    card.appendChild(link);
-    root.appendChild(card);
+    var form = el('form', 'mt-4 space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-rose-100 sm:p-6');
+    form.noValidate = true;
+    function lab(text, control) { var l = el('label', 'block text-sm font-medium', text); l.appendChild(control); return l; }
+    var category = el('select', INPUT);
+    [['general', 'I have a question'], ['urgent_need', 'I have an urgent need'], ['out_of_area', 'I live outside the Bay Area'], ['listing_problem', 'A listing looks wrong']].forEach(function (o) {
+      var opt = el('option', null, o[1]); opt.value = o[0]; category.appendChild(opt);
+    });
+    var message = el('textarea', INPUT); message.rows = 4; message.maxLength = 3000; message.placeholder = 'How can we help?';
+    var name = el('input', INPUT); name.maxLength = 200; name.autocomplete = 'name';
+    var contact = el('input', INPUT); contact.maxLength = 200; contact.placeholder = 'Phone number, if you want a call back';
+    var zip = el('input', INPUT); zip.maxLength = 10; zip.inputMode = 'numeric'; zip.placeholder = 'e.g. 94110';
+    var ages = el('input', INPUT); ages.maxLength = 60; ages.placeholder = 'e.g. 3, 7, 12';
+    var urgent = el('input'); urgent.type = 'checkbox'; urgent.className = 'mr-2 h-5 w-5 align-middle accent-rose-600';
+    var urgentLabel = el('label', 'flex items-center text-sm font-medium'); urgentLabel.appendChild(urgent); urgentLabel.appendChild(document.createTextNode('This is urgent'));
+
+    form.appendChild(el('h2', 'text-lg font-semibold text-rose-800', 'Talk to a person'));
+    form.appendChild(lab('What is this about?', category));
+    form.appendChild(lab('Your message', message));
+    var two = el('div', 'grid gap-3 sm:grid-cols-2');
+    two.appendChild(lab('Your name (optional)', name));
+    two.appendChild(lab('How can we reach you? (optional)', contact));
+    two.appendChild(lab('ZIP code (optional)', zip));
+    two.appendChild(lab('Kids\u2019 ages (optional)', ages));
+    form.appendChild(two);
+    form.appendChild(urgentLabel);
+    var status = el('div', 'hidden rounded-lg p-3 text-sm'); status.setAttribute('role', 'status');
+    form.appendChild(status);
+    var submit = el('button', 'w-full rounded-xl bg-rose-600 px-4 py-3 font-semibold text-white hover:bg-rose-700', 'Send to Santa!');
+    submit.type = 'submit';
+    form.appendChild(submit);
+    root.appendChild(form);
+
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var msg = message.value.trim();
+      if (msg.length < 3) { status.className = 'rounded-lg bg-red-50 p-3 text-sm text-red-800'; status.textContent = 'Please tell us a little about what you need.'; return; }
+      var payload = { category: category.value, message: msg, urgent: urgent.checked };
+      if (name.value.trim()) payload.name = name.value.trim();
+      if (contact.value.trim()) payload.contact = contact.value.trim();
+      if (zip.value.trim()) payload.zip_code = zip.value.trim();
+      if (ages.value.trim()) payload.kids_ages = ages.value.trim();
+      submit.disabled = true;
+      post('/api/hr/escalations', payload).then(function (res) {
+        status.textContent = '';
+        if (!res.ok) { status.className = 'rounded-lg bg-red-50 p-3 text-sm text-red-800'; status.textContent = errText(res.body); return; }
+        status.className = 'rounded-lg bg-green-50 p-3 text-sm text-green-900';
+        var posted = res.body && res.body.slack_posted;
+        status.appendChild(el('p', 'font-semibold', posted
+          ? 'Sent to Santa\u2019s helpers. A real person will read it and call you if you left a number.'
+          : 'We saved your note, but the helpers aren\u2019t connected yet, so the team may not see it. If it\u2019s urgent, dial 211.'));
+        var ul = el('ul', 'mt-2 list-disc space-y-1 pl-5');
+        (res.body.guidance || []).forEach(function (g) { ul.appendChild(el('li', null, g)); });
+        status.appendChild(ul);
+        message.value = '';
+      }).catch(function () {
+        status.className = 'rounded-lg bg-red-50 p-3 text-sm text-red-800';
+        status.textContent = 'We couldn\u2019t send that right now. If it\u2019s urgent, please dial 211.';
+      }).then(function () { submit.disabled = false; });
+    });
   }
 
   // ---------- Flag-a-listing dialog ----------

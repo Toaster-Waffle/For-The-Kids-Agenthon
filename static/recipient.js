@@ -26,9 +26,9 @@
 
   // Roomy popups: wide enough that program names, addresses, dates and eligibility wrap instead of clipping.
   var POPUP_OPTS = { minWidth: 270, maxWidth: 340, autoPanPadding: [24, 24], autoPanPaddingTopLeft: [24, 64], closeButton: true, className: 'roomy-popup' };
-  var SF_CENTER = [37.76, -122.44];
-  var SF_ZOOM = 12;
-  var SF_BOUNDS = [[37.66, -122.58], [37.86, -122.30]];
+  // Nine-county Bay Area. The map starts here, then each search fits the chosen ZIP plus nearby pins.
+  var BAY_CENTER = [37.6, -122.3];
+  var BAY_BOUNDS = [[36.90, -123.55], [38.90, -121.60]];
   // Tiles: CARTO's Voyager raster URL (https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png) now
   // serves "API KEY REQUIRED" watermarked tiles to keyless clients (verified Dec 2026), so the keyless default is the
   // standard OpenStreetMap tile server. To use Voyager with a CARTO key, swap TILE_URL/TILE_OPTS below.
@@ -275,7 +275,7 @@
   /* ---------------- map ---------------- */
   function ensureMap() {
     if (map || !hasLeaflet) return;
-    map = L.map(mapEl, { center: SF_CENTER, zoom: SF_ZOOM, minZoom: 11, maxBounds: SF_BOUNDS, maxBoundsViscosity: 0.7, zoomControl: true });
+    map = L.map(mapEl, { center: BAY_CENTER, zoom: 9, minZoom: 8, maxBounds: BAY_BOUNDS, maxBoundsViscosity: 0.4, zoomControl: true });
     L.tileLayer(TILE_URL, TILE_OPTS).addTo(map);
     // ZIP highlight lives in its own pane below markers/popups and never takes clicks.
     map.createPane('zipPane').style.zIndex = 350;
@@ -315,12 +315,20 @@
       zipLayer = L.geoJSON({ type: 'FeatureCollection', features: feats }, { pane: 'zipPane', style: function () { return ZIP_STYLE; }, interactive: false }).addTo(map);
       return zipLayer.getBounds();
     }
-    // Fallback: a few ZIPs (PO-box-only) have no boundary polygon -> soft circle around the ZIP centre.
-    if (Array.isArray(data.zip_center) && data.zip_center.length === 2) {
-      zipLayer = L.circle(data.zip_center, { pane: 'zipPane', radius: 750, fillColor: ZIP_STYLE.fillColor, fillOpacity: ZIP_STYLE.fillOpacity, color: ZIP_STYLE.color, weight: ZIP_STYLE.weight, opacity: ZIP_STYLE.opacity, dashArray: ZIP_STYLE.dashArray, interactive: false }).addTo(map);
+    // No saved outline (every ZIP outside San Francisco, plus a few PO-box ZIPs): a green disk around the centre.
+    var center = (Array.isArray(data.zip_center) && data.zip_center.length === 2) ? data.zip_center : null;
+    if (center) {
+      zipLayer = L.circle(center, { pane: 'zipPane', radius: 2200, fillColor: ZIP_STYLE.fillColor, fillOpacity: ZIP_STYLE.fillOpacity, color: ZIP_STYLE.color, weight: ZIP_STYLE.weight, opacity: ZIP_STYLE.opacity, dashArray: ZIP_STYLE.dashArray, interactive: false }).addTo(map);
       return zipLayer.getBounds();
     }
     return null;
+  }
+
+  function milesApart(a, b) {
+    var r = Math.PI / 180;
+    var dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 3958.8 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
   }
 
   // A small "you're here" house for a geocoded street address.
@@ -408,19 +416,41 @@
     });
   }
 
+  var refitMap = function () {};
+
   function fitPins(zipCenter, zipBounds) {
     if (!map) return;
+    var anchor = (Array.isArray(zipCenter) && zipCenter.length === 2) ? zipCenter : null;
     var pts = items.filter(function (it) { return it.marker; }).map(function (it) { return [it.c.lat, it.c.lng]; });
-    if (homeMarker) pts.push(homeMarker.getLatLng());
-    if (zipBounds && zipBounds.isValid()) {
-      // keep the highlighted ZIP area in view together with the pins
-      var b = L.latLngBounds(pts); b.extend(zipBounds);
-      map.fitBounds(b, { padding: [40, 40], maxZoom: 14, animate: false });
+    if (homeMarker) pts.push([homeMarker.getLatLng().lat, homeMarker.getLatLng().lng]);
+    var chosen = pts;
+    if (anchor) {
+      var close = pts.filter(function (p) { return milesApart(anchor, p) <= 10; });
+      if (!close.length && pts.length) {
+        close = pts.slice().sort(function (a, b) { return milesApart(anchor, a) - milesApart(anchor, b); }).slice(0, 4);
+      }
+      chosen = close.concat([anchor]);
     }
-    else if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 14, animate: false });
-    else if (pts.length === 1) map.setView(pts[0], 14, { animate: false });
-    else if (zipCenter) map.setView(zipCenter, 14, { animate: false });
-    else map.setView(SF_CENTER, SF_ZOOM, { animate: false });
+    var b = chosen.length ? L.latLngBounds(chosen) : null;
+    if (zipBounds && zipBounds.isValid()) b = b ? b.extend(zipBounds) : zipBounds;
+    refitMap = function () {
+      if (!map) return;
+      map.invalidateSize();
+      if (b && b.isValid()) {
+        map.fitBounds(b, { padding: [48, 48], maxZoom: 13, animate: false });
+        // A bay-wide fit turns the numbered pins into specks. Stay close enough to read each one.
+        if (map.getZoom() < 11) map.setView(anchor || b.getCenter(), 11, { animate: false });
+      } else if (anchor) map.setView(anchor, 12, { animate: false });
+      else map.setView(BAY_CENTER, 10, { animate: false });
+    };
+    var tries = 0;
+    (function waitForSize() {
+      if (!map) return;
+      map.invalidateSize();
+      var sz = map.getSize();
+      if ((!sz || sz.x < 40) && tries < 10) { tries += 1; setTimeout(waitForSize, 60); return; }
+      refitMap();
+    })();
   }
 
   function setActive(idx, source) {
@@ -477,7 +507,7 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.classList.toggle('on', on);
     });
-    if (v === 'map') refreshMap();
+    if (v === 'map') setTimeout(refitMap, 80);
   }
   toggleBtns.forEach(function (b) {
     b.addEventListener('click', function () { setView(b.getAttribute('data-view-toggle')); });
@@ -485,7 +515,7 @@
   if (resetBtn) resetBtn.addEventListener('click', function () {
     if (!map) return;
     if (map.closePopup) map.closePopup();
-    map.flyTo(SF_CENTER, SF_ZOOM, { duration: 0.6 });
+    refitMap();
   });
   window.addEventListener('tab-shown', function (e) { if (e.detail === 'find') refreshMap(); });
   loadZips(); // warm the cache so the ZIP highlight appears instantly on first search

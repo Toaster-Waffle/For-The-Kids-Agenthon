@@ -415,6 +415,7 @@ class EscalationTicket(EscalationCreate):
     status: str = "open"
     created_at: str
     guidance: List[str] = Field(default_factory=list)
+    slack_posted: bool = False
 
 
 class ListingFlagCreate(BaseModel):

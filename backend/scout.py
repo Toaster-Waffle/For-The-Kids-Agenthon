@@ -6,6 +6,7 @@ hardcoded, logged, returned to clients, or written to disk.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
@@ -337,6 +338,52 @@ def _miles(a, b) -> float:
 def zip_center(zip_code: Optional[str]) -> Optional[List[float]]:
     c = SF_ZIP_CENTERS.get(zip_code or "")
     return list(c) if c else None
+
+
+def _spread(center: List[float], index: int) -> List[float]:
+    """Nudge stacked pins so each number stays clickable. The first pin stays on the ZIP centre."""
+    if index <= 0:
+        return [center[0], center[1]]
+    ring = 1 + (index - 1) // 6
+    angle = (index * 0.9)
+    miles = 0.35 * ring
+    return [
+        center[0] + (miles / 69.0) * math.cos(angle),
+        center[1] + (miles / (69.0 * max(0.2, math.cos(math.radians(center[0]))))) * math.sin(angle),
+    ]
+
+
+async def _center_for_zip(zip_code: str, known: Dict[str, Optional[List[float]]], looked_up: List[bool]) -> Optional[List[float]]:
+    if zip_code in known:
+        return known[zip_code]
+    saved = zip_center(zip_code)
+    if saved:
+        known[zip_code] = saved
+        return saved
+    if looked_up[0]:
+        await asyncio.sleep(1.0)
+    looked_up[0] = True
+    geo = await geocode_address("%s, California" % zip_code)
+    known[zip_code] = [geo["lat"], geo["lng"]] if geo and geo.get("lat") is not None and geo.get("lng") is not None else None
+    return known[zip_code]
+
+
+async def pin_cards_without_coordinates(
+    cards: List[ToyDriveCard], known: Dict[str, Optional[List[float]]], looked_up: Optional[List[bool]] = None
+) -> None:
+    """A real street pin wins. Otherwise drop the pin on that program's ZIP so it still shows on the map."""
+    if looked_up is None:
+        looked_up = [False]
+    per_zip: Dict[str, int] = {}
+    for card in cards:
+        if card.lat is not None or not card.zip_code or not is_bay_area_zip(card.zip_code):
+            continue
+        center = await _center_for_zip(card.zip_code, known, looked_up)
+        if not center:
+            continue
+        n = per_zip.get(card.zip_code, 0)
+        per_zip[card.zip_code] = n + 1
+        card.lat, card.lng = _spread(center, n)
 
 
 
@@ -685,9 +732,15 @@ async def _live_search(zip_code: str, ages: List[int], place: Optional[str] = No
     in_zip, ended_in = split_ended(in_zip)
     nearby, ended_near = split_ended(nearby)
     online, ended_online = split_ended(online)
+    known: Dict[str, Optional[List[float]]] = {}
+    looked_up = [False]
+    center = None
+    if not outside:
+        center = await _center_for_zip(zip_code, known, looked_up)
+        await pin_cards_without_coordinates(in_zip + nearby, known, looked_up)
     return SearchResponse(
         zip_code=zip_code, outside_sf=outside, notice=notice, mode="live", kids_ages=ages,
-        zip_center=None if outside else zip_center(zip_code),
+        zip_center=center,
         search_point=list(point) if (point and not outside) else None,
         in_zip=in_zip, nearby_sf=nearby, online=online[:8],
         ended=ended_in + ended_near + ended_online, disclaimer=LIVE_DISCLAIMER,

@@ -194,6 +194,27 @@ def test_donor_submission_does_not_pollute_repo_db(mock_client, db_file):
 
 
 # =================================================================== HR: /api/hr/escalations
+def test_escalation_posts_the_note_to_slack_without_returning_the_webhook(client, monkeypatch):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/T/B/secret-value")
+    captured = {}
+
+    class _Resp:
+        status_code = 200
+
+    def fake_post(url, json=None, timeout=None):
+        captured["url"] = url
+        captured["json"] = json
+        return _Resp()
+
+    monkeypatch.setattr("backend.hr.httpx.post", fake_post)
+    r = client.post("/api/hr/escalations", json={"message": "Need a drive near 94607", "name": "Sam", "zip_code": "94607"})
+    assert r.status_code == 201, r.text
+    assert r.json()["slack_posted"] is True
+    assert "secret-value" not in r.text
+    assert captured["url"].startswith("https://hooks.slack.com/")
+    assert "Need a drive near 94607" in captured["json"]["text"] and "Sam" in captured["json"]["text"]
+
+
 def test_escalation_minimal(client, db_file):
     r = client.post("/api/hr/escalations", json={"message": "I need help finding toys"})
     assert r.status_code == 201, r.text

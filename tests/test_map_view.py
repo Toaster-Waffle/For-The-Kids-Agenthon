@@ -101,17 +101,22 @@ def test_recipient_js_wires_leaflet_map_and_markers():
     assert "map-fallback" in js
     assert "matchMedia('(min-width: 1024px)')" in js
     assert "data-view-toggle" in js
-    assert "maxBounds" in js, "map should be fenced to SF"
+    assert "maxBounds" in js, "map should stay inside the Bay Area"
+    assert "minZoom: 8" in js, "map must be able to zoom out to nearby results"
 
 
-def test_recipient_js_default_view_is_sf_and_bounds_exclude_ti_and_east_bay():
+def test_recipient_js_map_covers_the_bay_and_fits_the_search():
     js = read_static("recipient.js")
-    assert "SF_CENTER = [37.76, -122.44]" in js
-    m = re.search(r"SF_BOUNDS = \[\[([\d.\-]+), ([\d.\-]+)\], \[([\d.\-]+), ([\d.\-]+)\]\]", js)
-    assert m, "SF_BOUNDS not found"
+    assert "BAY_CENTER = [37.6, -122.3]" in js
+    assert "fitBounds" in js and "refitMap" in js and "getZoom() < 11" in js
+    assert "SF_BOUNDS" not in js and "flyTo(SF_CENTER" not in js
+    m = re.search(r"BAY_BOUNDS = \[\[([\d.\-]+), ([\d.\-]+)\], \[([\d.\-]+), ([\d.\-]+)\]\]", js)
+    assert m, "BAY_BOUNDS not found"
     s, w, n, e = map(float, m.groups())
-    # sanity: contains SF proper entirely
     assert s <= STRICT_LAT[0] and n >= STRICT_LAT[1] and w <= STRICT_LNG[0] and e >= STRICT_LNG[1]
+    # Oakland, San Jose, and Santa Rosa stay inside. Sacramento stays outside.
+    assert s <= 37.33 and n >= 38.44 and w <= -122.72 and e >= -121.89
+    assert not (s <= 38.58 <= n and w <= -121.49 <= e)
 
 
 def test_tiles_need_no_api_key():
@@ -208,6 +213,20 @@ def test_mock_coordinates_match_their_zip(mock_client):
     assert body["zip_center"] == list(scout.SF_ZIP_CENTERS["94110"])
 
 
+def test_live_bay_zip_without_a_saved_center_is_geocoded_for_the_map(live_client, xai, monkeypatch):
+    async def geo(text):
+        assert text.startswith("94607")
+        return {"zip_code": "94607", "lat": 37.8044, "lng": -122.2712}
+
+    monkeypatch.setattr(scout, "geocode_address", geo)
+    xai.respond_tiers(nearby_sf=[live_card(program_name="Oakland drive", zip_code="94607", lat=None, lng=None)])
+    body = live_client.post("/api/search", json={"zip_code": "94607"}).json()
+    assert body["outside_sf"] is False
+    assert body["zip_center"] == [37.8044, -122.2712]
+    assert body["nearby_sf"][0]["lat"] == pytest.approx(37.8044)
+    assert body["nearby_sf"][0]["lng"] == pytest.approx(-122.2712)
+
+
 def test_zip_center_present_for_sf_zip_and_null_outside(mock_client):
     for z in SF_ALLOWED_ZIPS:
         zc = _search(mock_client, z)["zip_center"]
@@ -263,11 +282,13 @@ def test_card_keeps_yerba_buena_and_daly_city_border_pins():
 
 
 def test_live_filter_keeps_zip_but_drops_bad_pin(live_client, xai):
-    """A card in a Bay Area ZIP with a Sacramento pin keeps its card but loses the pin."""
+    """A Sacramento pin is dropped, then the card is placed on its Bay Area ZIP so it still appears on the map."""
     xai.respond_tiers(in_zip=[live_card(lat=38.58, lng=-121.49)])
     body = live_client.post("/api/search", json={"zip_code": "94110"}).json()
     assert len(body["in_zip"]) == 1
-    assert body["in_zip"][0]["lat"] is None and body["in_zip"][0]["lng"] is None
+    assert body["in_zip"][0]["lat"] == pytest.approx(scout.SF_ZIP_CENTERS["94110"][0])
+    assert body["in_zip"][0]["lng"] == pytest.approx(scout.SF_ZIP_CENTERS["94110"][1])
+    assert body["in_zip"][0]["lat"] != pytest.approx(38.58)
 
 
 def test_live_online_cards_never_carry_coordinates(live_client, xai):
@@ -306,7 +327,7 @@ def test_sf_zips_geojson_serves_only_mainland_sf_zips(client):
 def test_recipient_js_highlights_zip_area_and_numbers_pins():
     js = read_static("recipient.js")
     assert "/static/sf_zips.geojson" in js and "L.geoJSON(" in js and "L.circle(" in js
-    for token in ("#22c55e", "0.16", "#15803d", "interactive: false", "radius: 750"):
+    for token in ("#22c55e", "0.16", "#15803d", "interactive: false", "radius: 2200"):
         assert token in js, token
     assert "it.num = i + 1" in js          # 1-based, in_zip first then nearby_sf
     assert "num-badge" in js               # same number on cards + popups
